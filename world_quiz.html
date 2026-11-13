@@ -1,0 +1,2364 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TerraBlack — World Map & Territories Quiz</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- D3.js v7 & TopoJSON Client -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/topojson-client@3"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #050811;
+            color: #f8fafc;
+            overflow-x: hidden;
+            user-select: none;
+        }
+        /* Map Canvas Background */
+        .ocean-bg {
+            background: radial-gradient(circle at 50% 45%, #0d1527 0%, #060a16 75%, #020409 100%);
+        }
+        
+        /* Polygons & Borders */
+        .country-path {
+            fill: #090d16;
+            stroke: #1e293b;
+            stroke-width: 0.5px;
+            vector-effect: non-scaling-stroke;
+            transition: fill 0.4s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.3s ease, filter 0.3s ease;
+            cursor: pointer;
+        }
+        .country-path:hover {
+            stroke: #94a3b8;
+            stroke-width: 1.2px;
+        }
+        .country-path.unlocked {
+            stroke: rgba(255, 255, 255, 0.35);
+            stroke-width: 0.7px;
+        }
+        .country-path.missed {
+            fill: #e11d48 !important;
+            fill-opacity: 0.6;
+            stroke: #fda4af;
+            stroke-width: 0.9px;
+        }
+
+        /* Border Highlight Cycle Variants */
+        .borders-cyan .country-path:not(.unlocked):not(.missed) {
+            stroke: #06b6d4 !important;
+            stroke-width: 0.85px !important;
+            filter: drop-shadow(0 0 1.5px rgba(6, 182, 212, 0.6));
+        }
+        .borders-amber .country-path:not(.unlocked):not(.missed) {
+            stroke: #f59e0b !important;
+            stroke-width: 0.9px !important;
+            filter: drop-shadow(0 0 1.5px rgba(245, 158, 11, 0.6));
+        }
+        .borders-white .country-path:not(.unlocked):not(.missed) {
+            stroke: #cbd5e1 !important;
+            stroke-width: 0.75px !important;
+            filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.4));
+        }
+
+        /* Microstate & Overseas Territory Interactive Pins */
+        .territory-pin {
+            fill: #090d16;
+            stroke: #334155;
+            stroke-width: 1px;
+            vector-effect: non-scaling-stroke;
+            transition: fill 0.4s ease, stroke 0.3s ease, r 0.25s ease;
+            cursor: pointer;
+        }
+        .territory-pin:hover {
+            stroke: #38bdf8;
+            stroke-width: 1.8px;
+        }
+        .territory-pin.unlocked {
+            stroke: #ffffff;
+            stroke-width: 1.4px;
+        }
+        .territory-pin.missed {
+            fill: #e11d48 !important;
+            stroke: #fecdd3;
+            stroke-width: 1.4px;
+        }
+        .borders-cyan .territory-pin:not(.unlocked):not(.missed) {
+            stroke: #06b6d4;
+            stroke-width: 1.3px;
+        }
+        .borders-amber .territory-pin:not(.unlocked):not(.missed) {
+            stroke: #f59e0b;
+            stroke-width: 1.3px;
+        }
+        .borders-white .territory-pin:not(.unlocked):not(.missed) {
+            stroke: #ffffff;
+            stroke-width: 1.2px;
+        }
+
+        /* US State Boundary Polygons */
+        .us-state-path {
+            fill: #090d16;
+            stroke: #1e293b;
+            stroke-width: 0.5px;
+            vector-effect: non-scaling-stroke;
+            transition: fill 0.4s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.3s ease, filter 0.3s ease;
+            cursor: pointer;
+        }
+        .us-state-path:hover {
+            stroke: #38bdf8;
+            stroke-width: 1.2px;
+        }
+        .us-state-path.unlocked {
+            stroke: rgba(255, 255, 255, 0.4);
+            stroke-width: 0.7px;
+        }
+        .us-state-path.missed {
+            fill: #e11d48 !important;
+            fill-opacity: 0.6;
+            stroke: #fda4af;
+            stroke-width: 0.9px;
+        }
+        .borders-cyan .us-state-path:not(.unlocked):not(.missed) {
+            stroke: #06b6d4 !important;
+            stroke-width: 0.85px !important;
+            filter: drop-shadow(0 0 1.5px rgba(6, 182, 212, 0.6));
+        }
+        .borders-amber .us-state-path:not(.unlocked):not(.missed) {
+            stroke: #f59e0b !important;
+            stroke-width: 0.9px !important;
+            filter: drop-shadow(0 0 1.5px rgba(245, 158, 11, 0.6));
+        }
+        .borders-white .us-state-path:not(.unlocked):not(.missed) {
+            stroke: #cbd5e1 !important;
+            stroke-width: 0.75px !important;
+            filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.4));
+        }
+
+        /* Continent Filter Focused Border Highlighting */
+        .continent-focus-path {
+            stroke: var(--continent-glow-color, #38bdf8) !important;
+            stroke-width: 1.4px !important;
+            filter: drop-shadow(0 0 3px var(--continent-glow-color, #38bdf8));
+            animation: continentPulse 2.2s infinite ease-in-out;
+        }
+        .continent-focus-pin {
+            stroke: var(--continent-glow-color, #38bdf8) !important;
+            stroke-width: 2px !important;
+            filter: drop-shadow(0 0 4px var(--continent-glow-color, #38bdf8));
+            animation: continentPulse 2.2s infinite ease-in-out;
+        }
+        .continent-dimmed {
+            opacity: 0.28;
+            transition: opacity 0.4s ease;
+        }
+
+        @keyframes continentPulse {
+            0%, 100% {
+                filter: drop-shadow(0 0 2px var(--continent-glow-color, #38bdf8));
+                stroke-opacity: 0.85;
+            }
+            50% {
+                filter: drop-shadow(0 0 6px var(--continent-glow-color, #38bdf8));
+                stroke-opacity: 1;
+            }
+        }
+
+        /* Pulse Animation on Hit */
+        @keyframes pulseSuccess {
+            0% {
+                filter: brightness(2.8) drop-shadow(0 0 0px rgba(52, 211, 153, 0.9));
+                stroke: #ffffff;
+                stroke-width: 2.5px;
+            }
+            50% {
+                filter: brightness(1.7) drop-shadow(0 0 16px rgba(52, 211, 153, 0.95));
+                stroke: #a7f3d0;
+                stroke-width: 2px;
+            }
+            100% {
+                filter: brightness(1) drop-shadow(0 0 0px transparent);
+            }
+        }
+        .pulse-hit {
+            animation: pulseSuccess 1.5s ease-out forwards;
+        }
+
+        /* Spotlight Mode Target Pulse */
+        @keyframes spotlightPulseAnim {
+            0%, 100% {
+                fill: #f59e0b !important;
+                stroke: #fef08a !important;
+                stroke-width: 2.2px !important;
+                filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.95));
+            }
+            50% {
+                fill: #fbbf24 !important;
+                stroke: #ffffff !important;
+                stroke-width: 3.2px !important;
+                filter: drop-shadow(0 0 20px rgba(251, 191, 36, 1));
+            }
+        }
+        .spotlight-active {
+            animation: spotlightPulseAnim 1.6s infinite ease-in-out !important;
+        }
+
+        /* Flag Album Animations & Styling */
+        @keyframes flagPopIn {
+            0% { transform: scale(0.85); opacity: 0.4; }
+            50% { transform: scale(1.08); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .flag-card-unlocked {
+            animation: flagPopIn 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        .flag-card-locked {
+            background: linear-gradient(145deg, #090e1a, #0d1527);
+            border-color: #1e293b;
+        }
+        .flag-card-locked:hover {
+            border-color: #38bdf8;
+            transform: translateY(-2px);
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #090d16;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-emerald-500 selection:text-slate-950">
+
+    <!-- TOP HUD & CONTROL BAR -->
+    <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur-xl border-b border-slate-800/80 shadow-2xl">
+        <div class="max-w-[1700px] mx-auto px-3 sm:px-6 py-2.5 flex flex-col gap-2.5">
+            
+            <!-- First Row: Logo, Mode Selector, Input, Progress & Audio -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                
+                <!-- Brand & Mode Pill Selector -->
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 via-emerald-400 to-indigo-500 flex items-center justify-center shadow-lg shadow-emerald-500/15">
+                        <svg class="w-5 h-5 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h1 class="text-base sm:text-lg font-black tracking-tight text-white">TERRABLACK</h1>
+
+                            <!-- Primary Game Category Tabs -->
+                            <div class="flex items-center bg-slate-900 p-1 rounded-xl border border-slate-700/80 shadow-inner gap-1">
+                                <button id="cat-countries-btn" class="cat-tab px-2.5 py-1 rounded-lg text-xs font-bold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                                    🌍 Länder
+                                </button>
+                                <button id="cat-states-btn" class="cat-tab px-2.5 py-1 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white">
+                                    🗽 US-Staaten
+                                </button>
+                                <button id="cat-uscapitals-btn" class="cat-tab px-2.5 py-1 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white" title="Hauptstädte der 50 US-Bundesstaaten erraten">
+                                    🏛️ US-Hauptstädte
+                                </button>
+                                <button id="cat-capitals-btn" class="cat-tab px-2.5 py-1 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white">
+                                    🏛 Welthauptstädte
+                                </button>
+                                <button id="cat-flags-btn" class="cat-tab px-2.5 py-1 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white">
+                                    🚩 Flaggen
+                                </button>
+                            </div>
+                            
+                            <!-- Game Sub-Mode Switcher: Freier Modus vs. Spotlight Modus -->
+                            <div class="flex items-center bg-slate-900 p-0.5 rounded-lg border border-slate-700/80 shadow-inner">
+                                <button
+                                    id="playmode-free-btn"
+                                    class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
+                                    title="Freier Modus: Tippe beliebige Einträge in beliebiger Reihenfolge"
+                                >
+                                    Frei
+                                </button>
+                                <button
+                                    id="playmode-spotlight-btn"
+                                    class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-white"
+                                    title="Spotlight Modus: Ein Ziel leuchtet auf und muss benannt werden"
+                                >
+                                    Spotlight
+                                </button>
+                            </div>
+
+                            <!-- Scope Switcher Toggle Button (Sovereign vs. Territories - only in Countries mode) -->
+                            <button
+                                id="mode-toggle-btn"
+                                class="px-2 py-0.5 rounded-lg text-[11px] font-mono uppercase bg-slate-900 border border-slate-700 hover:border-cyan-400 text-cyan-300 transition flex items-center gap-1.5 shadow-inner"
+                                title="Click to toggle between Sovereign States (197) and All Territories (245+)"
+                            >
+                                <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
+                                <span id="mode-label">197 Staaten</span>
+                            </button>
+                        </div>
+                        <p id="category-subtitle" class="text-[11px] text-slate-400 hidden sm:block">Fuzzy typo tolerance • DE/EN names • Sound synthesis • Border outlines</p>
+                    </div>
+                </div>
+
+                <!-- Country / Territory / Capital / State Text Input Field -->
+                <div class="flex-1 min-w-[270px] max-w-xl relative">
+                    <div class="relative flex items-center">
+                        <input
+                            id="country-input"
+                            type="text"
+                            autocomplete="off"
+                            autocorrect="off"
+                            autocapitalize="off"
+                            spellcheck="false"
+                            placeholder="Country or territory name..."
+                            class="w-full bg-slate-900 text-white placeholder-slate-500 text-sm sm:text-base font-medium pl-10 pr-28 py-2 rounded-xl border-2 border-slate-700/80 focus:border-cyan-400 focus:outline-none focus:ring-4 focus:ring-cyan-500/15 transition-all shadow-inner"
+                            autofocus
+                        />
+                        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                        </svg>
+
+                        <!-- Fuzzy Mode Quick Switch -->
+                        <button
+                            id="fuzzy-mode-btn"
+                            type="button"
+                            title="Auto: Matches automatically while typing; Enter: Matches fuzzy tolerance on Enter"
+                            class="absolute right-2 px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition flex items-center gap-1"
+                        >
+                            <span id="fuzzy-mode-dot" class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
+                            <span id="fuzzy-mode-label">Fuzzy: Auto</span>
+                        </button>
+                    </div>
+
+                    <!-- Mini feedback toast: only shown for status notifications (already unlocked / mode hints / errors), never predictive spoilers -->
+                    <div id="input-feedback" class="pointer-events-none absolute left-0 right-0 -bottom-6 flex justify-center opacity-0 transition-opacity duration-200 z-40">
+                        <span id="input-feedback-text" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-900/95 border border-slate-700 text-cyan-300 shadow-xl"></span>
+                    </div>
+                </div>
+
+                <!-- Right HUD Items: Progress, Timer, Border Highlighter, Audio, Give Up -->
+                <div class="flex items-center gap-2 sm:gap-2.5">
+                    
+                    <!-- Score Counter -->
+                    <div class="bg-slate-900/95 border border-slate-800 px-3 py-1 rounded-xl flex items-center gap-2">
+                        <div class="text-right">
+                            <div class="flex items-baseline gap-1 font-mono">
+                                <span id="score-current" class="text-lg sm:text-xl font-bold text-cyan-400">0</span>
+                                <span class="text-xs text-slate-500">/</span>
+                                <span id="score-total" class="text-xs sm:text-sm font-semibold text-slate-400">197</span>
+                            </div>
+                        </div>
+                        <div class="w-px h-6 bg-slate-800"></div>
+                        <span id="score-percent" class="text-xs font-mono text-slate-300">0%</span>
+                    </div>
+
+                    <!-- Spotlight Mode Streak Badge (hidden in free mode) -->
+                    <div id="spotlight-streak-badge" class="hidden bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-xl items-center gap-1.5 font-mono text-xs font-bold text-amber-300">
+                        <span>🔥</span>
+                        <span id="spotlight-streak-val">0</span>
+                    </div>
+
+                    <!-- Border Outlines Toggle ("Grenzen betonen") -->
+                    <button
+                        id="border-highlight-btn"
+                        class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-300 transition flex items-center gap-1.5"
+                        title="Highlight unrevealed country borders so undiscovered landmasses are visible"
+                    >
+                        <span id="border-indicator-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 border border-slate-500"></span>
+                        <span class="hidden md:inline">Grenzen:</span>
+                        <span id="border-state-label" class="font-mono text-xs text-slate-300">Aus</span>
+                    </button>
+
+                    <!-- Audio FX Mute / Unmute -->
+                    <button id="sound-btn" title="Sound Effects ON / OFF" class="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-slate-800 transition">
+                        <svg id="sound-icon" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.617.776l-4.243-3.182H2a1 1 0 01-1-1V7.406a1 1 0 011-1h2.14l4.243-3.182a1 1 0 011.0-.148zM14.657 5.343a1 1 0 010 1.414A5.98 5.98 0 0013 10a5.98 5.98 0 001.657 3.243 1 1 0 11-1.414 1.414A7.98 7.98 0 0111 10a7.98 7.98 0 012.243-4.657 1 1 0 011.414 0zm2.828-2.828a1 1 0 010 1.414 9.98 9.98 0 010 14.142 1 1 0 11-1.414-1.414 7.98 7.98 0 000-11.314 1 1 0 010-1.414z" clip-rule="evenodd"/>
+                        </svg>
+                    </button>
+
+                    <!-- Timer -->
+                    <div class="bg-slate-900/95 border border-slate-800 px-2.5 py-1 rounded-xl flex items-center gap-1.5 font-mono text-sm font-semibold text-slate-200">
+                        <span id="timer-display">00:00</span>
+                    </div>
+
+                    <!-- Give Up / Reveal Button -->
+                    <button id="give-up-btn" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold transition">
+                        Aufgeben
+                    </button>
+
+                    <!-- Reset Game -->
+                    <button id="reset-btn" title="Restart Game" class="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Second Row: Continent Badges, Progress Line & Spotlight Controls -->
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+                <div id="continent-pills" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                    <!-- Populated dynamically -->
+                </div>
+
+                <!-- Spotlight In-Game Controls (Skip, Hint, Target Info) -->
+                <div id="spotlight-controls" class="hidden items-center gap-2">
+                    <span id="spotlight-hint-display" class="hidden text-xs font-medium text-amber-300 bg-amber-950/60 border border-amber-600/40 px-2.5 py-0.5 rounded-lg"></span>
+                    <button id="spotlight-hint-btn" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/40 transition">
+                        💡 Tipp
+                    </button>
+                    <button id="spotlight-skip-btn" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-rose-300 border border-rose-500/40 transition">
+                        ⏭ Überspringen
+                    </button>
+                </div>
+
+                <div class="hidden sm:flex items-center gap-2 text-[11px] text-slate-400">
+                    <span id="mode-detail-badge" class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-emerald-400">197 UN & Sovereign</span>
+                </div>
+            </div>
+
+            <!-- Progress bar -->
+            <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                <div id="progress-bar" class="h-full w-0 bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 transition-all duration-300"></div>
+            </div>
+        </div>
+    </header>
+
+    <!-- INTERACTIVE MAP MAIN CANVAS -->
+    <main class="relative flex-1 flex flex-col">
+        <div id="map-wrapper" class="relative w-full h-[58vh] sm:h-[65vh] lg:h-[68vh] ocean-bg overflow-hidden border-b border-slate-800/80 select-none">
+            
+            <!-- Flag Display Overlay Box (Shown in Flaggen Mode or when inspecting flags) -->
+            <div id="flag-display-card" class="pointer-events-none absolute top-4 left-4 z-20 hidden flex-col items-center bg-slate-950/90 border border-slate-700/80 p-2.5 rounded-2xl shadow-2xl backdrop-blur-md">
+                <span class="text-[10px] font-mono font-bold tracking-wider text-slate-400 uppercase mb-1">Zu erratende Flagge</span>
+                <div class="w-32 sm:w-40 h-20 sm:h-24 rounded-lg overflow-hidden border border-slate-700 bg-slate-900 flex items-center justify-center shadow-inner">
+                    <img id="flag-display-img" src="" alt="Flag" class="w-full h-full object-cover">
+                </div>
+            </div>
+
+            <!-- Loading Indicator -->
+            <div id="map-loading" class="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-sm">
+                <div class="w-10 h-10 border-4 border-cyan-400 border-t-transparent rounded-full animate-spin mb-3"></div>
+                <p class="text-sm font-medium text-slate-300">Initialisiere hochpräzise Vektorkarte & Übersee-Koordinaten...</p>
+            </div>
+
+            <!-- Toast Banner on Successful Guess -->
+            <div id="unlock-toast" class="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 transition-all duration-300 opacity-0 -translate-y-2">
+                <div class="px-4 py-1.5 rounded-full bg-slate-900/95 border border-slate-700 shadow-2xl flex items-center gap-2.5">
+                    <span id="unlock-toast-dot" class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+                    <span id="unlock-toast-name" class="text-sm font-bold text-white"></span>
+                    <span id="unlock-toast-type" class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-800 text-cyan-300 border border-slate-700"></span>
+                    <span id="unlock-toast-fuzzy" class="hidden text-[11px] italic text-amber-300"></span>
+                </div>
+            </div>
+
+            <!-- Hover Info Tooltip -->
+            <div id="map-tooltip" class="pointer-events-none fixed z-50 hidden px-3 py-1.5 rounded-lg bg-slate-950/95 border border-slate-700 text-xs font-semibold text-white shadow-xl backdrop-blur-md"></div>
+
+            <!-- Zoom / Pan Controls -->
+            <div class="absolute bottom-4 right-4 z-20 flex flex-col gap-1.5 bg-slate-950/90 p-1.5 rounded-2xl border border-slate-800 backdrop-blur-md shadow-2xl">
+                <button id="zoom-in-btn" title="Zoom in" class="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 flex items-center justify-center font-bold text-base transition">+</button>
+                <button id="zoom-out-btn" title="Zoom out" class="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 flex items-center justify-center font-bold text-base transition">−</button>
+                <button id="zoom-reset-btn" title="Reset View" class="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 flex items-center justify-center text-xs font-mono transition">1:1</button>
+            </div>
+
+            <!-- Bottom Left Legend & Helpful Hint -->
+            <div class="absolute bottom-4 left-4 z-20 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-xl bg-slate-950/85 border border-slate-800/90 backdrop-blur-md text-[11px] text-slate-400">
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#090d16] border border-slate-700 inline-block"></span> Unbekannt</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block"></span> Erraten</span>
+                <span id="missed-legend" class="hidden items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></span> Verpasst</span>
+                <span class="text-slate-600">|</span>
+                <span class="text-slate-400">Pins markieren Inseln & autonome Überseegebiete</span>
+            </div>
+
+            <!-- SVG Map Canvas -->
+            <svg id="world-map" class="w-full h-full block"></svg>
+        </div>
+
+        <!-- FLAG ALBUM / COLLECTOR'S GALLERY (Active in Flaggen + Freier Modus) -->
+        <section id="flag-album-section" class="hidden max-w-[1700px] w-full mx-auto px-3 sm:px-6 py-6 border-b border-slate-800/80 bg-slate-950/40">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <span>🚩 Interaktives Flaggen-Sammelalbum</span>
+                        <span id="flag-album-stat" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">0 / 197 gesammelt</span>
+                    </h2>
+                    <p class="text-xs text-slate-400">Tippe Ländernamen ein, um die Flaggen aufzudecken. Klicke auf eine Karte, um auf der Weltkarte dorthin zu zoomen.</p>
+                </div>
+
+                <!-- Flag Filter Tabs -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="flex items-center bg-slate-900 p-1 rounded-xl border border-slate-800">
+                        <button id="flag-filter-all" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 transition">Alle</button>
+                        <button id="flag-filter-missing" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">Noch Offen</button>
+                        <button id="flag-filter-unlocked" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">Gefunden</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Flag Grid -->
+            <div id="flag-album-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-2.5 max-h-[480px] overflow-y-auto pr-1">
+                <!-- Dynamically populated cards -->
+            </div>
+        </section>
+
+        <!-- CONTINENT & REGION CHECKLIST GRID -->
+        <section id="region-checklist-section" class="max-w-[1700px] w-full mx-auto px-3 sm:px-6 py-6 flex-1">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                    <span>Gebiets- & Kontinentübersicht</span>
+                    <span id="active-filter-badge" class="text-xs font-mono px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-400">Alle Regionen</span>
+                </h2>
+                <button id="show-all-btn" class="text-xs font-semibold text-cyan-400 hover:text-cyan-300 transition">Alle anzeigen</button>
+            </div>
+            <div id="continent-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <!-- Populated dynamically via renderUI -->
+            </div>
+        </section>
+    </main>
+
+    <!-- GIVE UP / VICTORY MODAL DIALOG -->
+    <div id="modal-backdrop" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
+        <div id="modal-card" class="bg-slate-900 border border-slate-700/80 rounded-2xl p-6 max-w-md w-full shadow-2xl relative">
+            <h3 id="modal-title" class="text-lg font-bold text-white mb-2">Spiel beenden und auflösen?</h3>
+            <p id="modal-body" class="text-sm text-slate-300 mb-6 leading-relaxed">
+                Alle verbleibenden Länder und Gebiete werden in leuchtendem Rot markiert und in der Liste aufgedeckt.
+            </p>
+            <div class="flex items-center justify-end gap-3">
+                <button id="modal-cancel" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition cursor-pointer">
+                    Weiterspielen
+                </button>
+                <button id="modal-confirm" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition cursor-pointer shadow-lg shadow-rose-900/40">
+                    Alles auflösen
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /********************************************************************
+         * 1. WEB AUDIO API SYNTHESIZER (No external sound files required)
+         ********************************************************************/
+        let audioCtx = null;
+        let soundEnabled = true;
+
+        function getAudioContext() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) audioCtx = new AudioContextClass();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            return audioCtx;
+        }
+
+        function playChirpSound(isFuzzy = false) {
+            if (!soundEnabled) return;
+            try {
+                const ctx = getAudioContext();
+                if (!ctx) return;
+                const now = ctx.currentTime;
+                
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                
+                osc.type = isFuzzy ? "triangle" : "sine";
+                // Cheerful 2-tone chime
+                osc.frequency.setValueAtTime(isFuzzy ? 440 : 587.33, now); // D5
+                osc.frequency.exponentialRampToValueAtTime(isFuzzy ? 659.25 : 880, now + 0.12); // A5
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.36);
+            } catch (e) {
+                console.warn("Audio playback not supported/blocked", e);
+            }
+        }
+
+        function playVictoryFanfare() {
+            if (!soundEnabled) return;
+            try {
+                const ctx = getAudioContext();
+                if (!ctx) return;
+                const notes = [523.25, 659.25, 783.99, 1046.50]; // C E G C
+                notes.forEach((freq, idx) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    const start = ctx.currentTime + idx * 0.14;
+                    osc.type = "triangle";
+                    osc.frequency.setValueAtTime(freq, start);
+                    gain.gain.setValueAtTime(0.001, start);
+                    gain.gain.linearRampToValueAtTime(0.22, start + 0.04);
+                    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.45);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(start);
+                    osc.stop(start + 0.46);
+                });
+            } catch (e) {}
+        }
+
+        /********************************************************************
+         * 2. CONTINENT & REGION METADATA
+         ********************************************************************/
+        const REGIONS = {
+            "Europe":        { color: "#38bdf8", center: [15, 52], scale: 3.4 },
+            "Asia":          { color: "#fbbf24", center: [90, 32], scale: 2.1 },
+            "Africa":        { color: "#c084fc", center: [20, 2],  scale: 2.3 },
+            "North America": { color: "#34d399", center: [-92, 38], scale: 2.2 },
+            "South America": { color: "#f43f5e", center: [-60, -18], scale: 2.3 },
+            "Oceania":       { color: "#2dd4bf", center: [152, -22], scale: 2.6 }
+        };
+
+        /********************************************************************
+         * 3. DATABASE: 197 SOVEREIGN STATES + 50+ OVERSEAS TERRITORIES
+         *    - isTerritory: false -> standard UN/sovereign state (Mode 1 & 2)
+         *    - isTerritory: true  -> only included in Mode 2 (Territories Mode)
+         *    - capital & capitalAliases: for Capitals Mode
+         *    - iso2: for Crisp Flags via flagcdn
+         ********************************************************************/
+        const RAW_ENTITIES = [
+            // ================= EUROPE: SOVEREIGN =================
+            { id: "ALB", code: "008", iso2: "al", capital: "Tirana", capAliases: ["tirane"], name: "Albania", region: "Europe", coords: [20.17, 41.15], aliases: ["albanien", "shqiperia"] },
+            { id: "AND", code: "020", iso2: "ad", capital: "Andorra la Vella", capAliases: ["andorra"], name: "Andorra", region: "Europe", coords: [1.52, 42.51], pin: true, aliases: [] },
+            { id: "AUT", code: "040", iso2: "at", capital: "Vienna", capAliases: ["wien"], name: "Austria", region: "Europe", coords: [14.55, 47.52], aliases: ["oesterreich", "osterreich"] },
+            { id: "BLR", code: "112", iso2: "by", capital: "Minsk", capAliases: [], name: "Belarus", region: "Europe", coords: [27.95, 53.71], aliases: ["weissrussland", "belorussia"] },
+            { id: "BEL", code: "056", iso2: "be", capital: "Brussels", capAliases: ["bruessel", "brussel", "bruxelles"], name: "Belgium", region: "Europe", coords: [4.47, 50.50], aliases: ["belgien"] },
+            { id: "BIH", code: "070", iso2: "ba", capital: "Sarajevo", capAliases: ["sarajewo"], name: "Bosnia and Herzegovina", region: "Europe", coords: [17.68, 43.92], aliases: ["bosnia", "bosnien", "bosnien und herzegowina", "bih"] },
+            { id: "BGR", code: "100", iso2: "bg", capital: "Sofia", capAliases: [], name: "Bulgaria", region: "Europe", coords: [25.49, 42.73], aliases: ["bulgarien"] },
+            { id: "HRV", code: "191", iso2: "hr", capital: "Zagreb", capAliases: ["agram"], name: "Croatia", region: "Europe", coords: [15.20, 45.10], aliases: ["kroatien", "hrvatska"] },
+            { id: "CZE", code: "203", iso2: "cz", capital: "Prague", capAliases: ["prag", "praha"], name: "Czechia", region: "Europe", coords: [15.47, 49.82], aliases: ["tschechien", "czech republic", "tschechische republik"] },
+            { id: "DNK", code: "208", iso2: "dk", capital: "Copenhagen", capAliases: ["kopenhagen", "kobenhavn"], name: "Denmark", region: "Europe", coords: [9.50, 56.26], aliases: ["daenemark", "danemark"] },
+            { id: "EST", code: "233", iso2: "ee", capital: "Tallinn", capAliases: ["reval"], name: "Estonia", region: "Europe", coords: [25.01, 58.60], aliases: ["estland"] },
+            { id: "FIN", code: "246", iso2: "fi", capital: "Helsinki", capAliases: ["helsingfors"], name: "Finland", region: "Europe", coords: [25.75, 61.92], aliases: ["finnland", "suomi"] },
+            { id: "FRA", code: "250", iso2: "fr", capital: "Paris", capAliases: [], name: "France", region: "Europe", coords: [2.21, 46.23], aliases: ["frankreich"] },
+            { id: "DEU", code: "276", iso2: "de", capital: "Berlin", capAliases: [], name: "Germany", region: "Europe", coords: [10.45, 51.17], aliases: ["deutschland", "brd"] },
+            { id: "GRC", code: "300", iso2: "gr", capital: "Athens", capAliases: ["athen", "athina"], name: "Greece", region: "Europe", coords: [21.82, 39.07], aliases: ["griechenland", "hellas"] },
+            { id: "HUN", code: "348", iso2: "hu", capital: "Budapest", capAliases: [], name: "Hungary", region: "Europe", coords: [19.50, 47.16], aliases: ["ungarn", "magyarorszag"] },
+            { id: "ISL", code: "352", iso2: "is", capital: "Reykjavik", capAliases: ["reykjavík"], name: "Iceland", region: "Europe", coords: [-19.02, 64.96], aliases: ["island"] },
+            { id: "IRL", code: "372", iso2: "ie", capital: "Dublin", capAliases: ["baile atha cliath"], name: "Ireland", region: "Europe", coords: [-8.24, 53.41], aliases: ["irland", "republic of ireland", "eire"] },
+            { id: "ITA", code: "380", iso2: "it", capital: "Rome", capAliases: ["rom", "roma"], name: "Italy", region: "Europe", coords: [12.57, 41.87], aliases: ["italien", "italia"] },
+            { id: "XKX", code: "XKX", iso2: "xk", capital: "Pristina", capAliases: ["prishtina"], name: "Kosovo", region: "Europe", coords: [20.90, 42.60], pin: true, aliases: ["kosova"] },
+            { id: "LVA", code: "428", iso2: "lv", capital: "Riga", capAliases: [], name: "Latvia", region: "Europe", coords: [24.60, 56.88], aliases: ["lettland"] },
+            { id: "LIE", code: "438", iso2: "li", capital: "Vaduz", capAliases: [], name: "Liechtenstein", region: "Europe", coords: [9.56, 47.17], pin: true, aliases: [] },
+            { id: "LTU", code: "440", iso2: "lt", capital: "Vilnius", capAliases: ["wilna"], name: "Lithuania", region: "Europe", coords: [23.88, 55.17], aliases: ["litauen"] },
+            { id: "LUX", code: "442", iso2: "lu", capital: "Luxembourg", capAliases: ["luxemburg", "letzebuerg"], name: "Luxembourg", region: "Europe", coords: [6.13, 49.82], pin: true, aliases: ["luxemburg"] },
+            { id: "MLT", code: "470", iso2: "mt", capital: "Valletta", capAliases: ["la valletta"], name: "Malta", region: "Europe", coords: [14.38, 35.94], pin: true, aliases: [] },
+            { id: "MDA", code: "498", iso2: "md", capital: "Chisinau", capAliases: ["kischinau", "kishinev"], name: "Moldova", region: "Europe", coords: [28.37, 47.41], aliases: ["moldau", "moldawien"] },
+            { id: "MCO", code: "492", iso2: "mc", capital: "Monaco", capAliases: ["monte carlo"], name: "Monaco", region: "Europe", coords: [7.42, 43.74], pin: true, aliases: [] },
+            { id: "MNE", code: "499", iso2: "me", capital: "Podgorica", capAliases: ["titograd"], name: "Montenegro", region: "Europe", coords: [19.37, 42.71], aliases: ["crna gora"] },
+            { id: "NLD", code: "528", iso2: "nl", capital: "Amsterdam", capAliases: ["den haag", "the hague"], name: "Netherlands", region: "Europe", coords: [5.29, 52.13], aliases: ["holland", "niederlande", "the netherlands"] },
+            { id: "MKD", code: "807", iso2: "mk", capital: "Skopje", capAliases: [], name: "North Macedonia", region: "Europe", coords: [21.75, 41.61], aliases: ["macedonia", "nordmazedonien", "mazedonien"] },
+            { id: "NOR", code: "578", iso2: "no", capital: "Oslo", capAliases: ["christiania"], name: "Norway", region: "Europe", coords: [8.47, 60.47], aliases: ["norwegen", "norge"] },
+            { id: "POL", code: "616", iso2: "pl", capital: "Warsaw", capAliases: ["warschau", "warszawa"], name: "Poland", region: "Europe", coords: [19.15, 51.92], aliases: ["polen", "polska"] },
+            { id: "PRT", code: "620", iso2: "pt", capital: "Lisbon", capAliases: ["lissabon", "lisboa"], name: "Portugal", region: "Europe", coords: [-8.22, 39.40], aliases: [] },
+            { id: "ROU", code: "642", iso2: "ro", capital: "Bucharest", capAliases: ["bukarest", "bucuresti"], name: "Romania", region: "Europe", coords: [24.97, 45.94], aliases: ["rumaenien", "rumanien"] },
+            { id: "RUS", code: "643", iso2: "ru", capital: "Moscow", capAliases: ["moskau", "moskva"], name: "Russia", region: "Europe", coords: [95.00, 61.52], aliases: ["russland", "russian federation"] },
+            { id: "SMR", code: "674", iso2: "sm", capital: "San Marino", capAliases: ["citta di san marino"], name: "San Marino", region: "Europe", coords: [12.46, 43.94], pin: true, aliases: [] },
+            { id: "SRB", code: "688", iso2: "rs", capital: "Belgrade", capAliases: ["belgrad", "beograd"], name: "Serbia", region: "Europe", coords: [21.01, 44.02], aliases: ["serbien", "srbija"] },
+            { id: "SVK", code: "703", iso2: "sk", capital: "Bratislava", capAliases: ["pressburg"], name: "Slovakia", region: "Europe", coords: [19.70, 48.67], aliases: ["slowakei"] },
+            { id: "SVN", code: "705", iso2: "si", capital: "Ljubljana", capAliases: ["laibach"], name: "Slovenia", region: "Europe", coords: [14.99, 46.15], aliases: ["slowenien"] },
+            { id: "ESP", code: "724", iso2: "es", capital: "Madrid", capAliases: [], name: "Spain", region: "Europe", coords: [-3.75, 40.46], aliases: ["spanien", "espana"] },
+            { id: "SWE", code: "752", iso2: "se", capital: "Stockholm", capAliases: [], name: "Sweden", region: "Europe", coords: [18.64, 60.13], aliases: ["schweden", "sverige"] },
+            { id: "CHE", code: "756", iso2: "ch", capital: "Bern", capAliases: ["berne"], name: "Switzerland", region: "Europe", coords: [8.23, 46.82], aliases: ["schweiz", "suisse", "svizzera"] },
+            { id: "UKR", code: "804", iso2: "ua", capital: "Kyiv", capAliases: ["kiew", "kiev"], name: "Ukraine", region: "Europe", coords: [31.17, 48.38], aliases: [] },
+            { id: "GBR", code: "826", iso2: "gb", capital: "London", capAliases: [], name: "United Kingdom", region: "Europe", coords: [-3.44, 55.38], aliases: ["uk", "grossbritannien", "great britain", "britain", "england", "vereinigtes koenigreich"] },
+            { id: "VAT", code: "336", iso2: "va", capital: "Vatican City", capAliases: ["vatikanstadt", "vatikan"], name: "Vatican City", region: "Europe", coords: [12.45, 41.90], pin: true, aliases: ["vatican", "vatikan", "vatikanstadt", "holy see"] },
+
+            // ================= ASIA: SOVEREIGN =================
+            { id: "AFG", code: "004", iso2: "af", capital: "Kabul", capAliases: [], name: "Afghanistan", region: "Asia", coords: [67.71, 33.94], aliases: [] },
+            { id: "ARM", code: "051", iso2: "am", capital: "Yerevan", capAliases: ["eriwan", "jerewan"], name: "Armenia", region: "Asia", coords: [45.04, 40.07], aliases: ["armenien"] },
+            { id: "AZE", code: "031", iso2: "az", capital: "Baku", capAliases: [], name: "Azerbaijan", region: "Asia", coords: [47.58, 40.14], aliases: ["aserbaidschan"] },
+            { id: "BHR", code: "048", iso2: "bh", capital: "Manama", capAliases: [], name: "Bahrain", region: "Asia", coords: [50.56, 26.07], pin: true, aliases: [] },
+            { id: "BGD", code: "050", iso2: "bd", capital: "Dhaka", capAliases: ["dacca"], name: "Bangladesh", region: "Asia", coords: [90.36, 23.68], aliases: ["bangladesch"] },
+            { id: "BTN", code: "064", iso2: "bt", capital: "Thimphu", capAliases: [], name: "Bhutan", region: "Asia", coords: [90.43, 27.51], aliases: [] },
+            { id: "BRN", code: "096", iso2: "bn", capital: "Bandar Seri Begawan", capAliases: ["bandar"], name: "Brunei", region: "Asia", coords: [114.73, 4.54], pin: true, aliases: ["brunei darussalam"] },
+            { id: "KHM", code: "116", iso2: "kh", capital: "Phnom Penh", capAliases: [], name: "Cambodia", region: "Asia", coords: [104.99, 12.57], aliases: ["kambodscha", "kampuchea"] },
+            { id: "CHN", code: "156", iso2: "cn", capital: "Beijing", capAliases: ["peking"], name: "China", region: "Asia", coords: [104.20, 35.86], aliases: ["prc", "peoples republic of china", "volksrepublik china"] },
+            { id: "CYP", code: "196", iso2: "cy", capital: "Nicosia", capAliases: ["nikosia", "lefkosia"], name: "Cyprus", region: "Asia", coords: [33.43, 35.13], pin: true, aliases: ["zypern"] },
+            { id: "GEO", code: "268", iso2: "ge", capital: "Tbilisi", capAliases: ["tiflis"], name: "Georgia", region: "Asia", coords: [43.36, 42.32], aliases: ["georgien", "sakartvelo"] },
+            { id: "IND", code: "356", iso2: "in", capital: "New Delhi", capAliases: ["neu delhi", "delhi"], name: "India", region: "Asia", coords: [78.96, 20.59], aliases: ["indien", "bharat"] },
+            { id: "IDN", code: "360", iso2: "id", capital: "Jakarta", capAliases: ["nusantara"], name: "Indonesia", region: "Asia", coords: [113.92, -0.79], aliases: ["indonesien"] },
+            { id: "IRN", code: "364", iso2: "ir", capital: "Tehran", capAliases: ["teheran"], name: "Iran", region: "Asia", coords: [53.69, 32.43], aliases: ["persia", "persien"] },
+            { id: "IRQ", code: "368", iso2: "iq", capital: "Baghdad", capAliases: ["bagdad"], name: "Iraq", region: "Asia", coords: [43.68, 33.22], aliases: ["irak"] },
+            { id: "ISR", code: "376", iso2: "il", capital: "Jerusalem", capAliases: [], name: "Israel", region: "Asia", coords: [34.85, 31.05], aliases: [] },
+            { id: "JPN", code: "392", iso2: "jp", capital: "Tokyo", capAliases: ["tokio"], name: "Japan", region: "Asia", coords: [138.25, 36.20], aliases: ["nippon"] },
+            { id: "JOR", code: "400", iso2: "jo", capital: "Amman", capAliases: [], name: "Jordan", region: "Asia", coords: [36.24, 30.59], aliases: ["jordanien"] },
+            { id: "KAZ", code: "398", iso2: "kz", capital: "Astana", capAliases: ["nur sultan", "nursultan"], name: "Kazakhstan", region: "Asia", coords: [66.92, 48.02], aliases: ["kasachstan"] },
+            { id: "KWT", code: "414", iso2: "kw", capital: "Kuwait City", capAliases: ["kuwait stadt", "kuwait"], name: "Kuwait", region: "Asia", coords: [47.48, 29.31], aliases: [] },
+            { id: "KGZ", code: "417", iso2: "kg", capital: "Bishkek", capAliases: ["bischkek", "frunse"], name: "Kyrgyzstan", region: "Asia", coords: [74.77, 41.20], aliases: ["kirgisistan", "kirgistan"] },
+            { id: "LAO", code: "418", iso2: "la", capital: "Vientiane", capAliases: [], name: "Laos", region: "Asia", coords: [102.50, 19.86], aliases: ["lao"] },
+            { id: "LBN", code: "422", iso2: "lb", capital: "Beirut", capAliases: ["bayrut"], name: "Lebanon", region: "Asia", coords: [35.86, 33.85], aliases: ["libanon"] },
+            { id: "MYS", code: "458", iso2: "my", capital: "Kuala Lumpur", capAliases: ["putrajaya"], name: "Malaysia", region: "Asia", coords: [101.98, 4.21], aliases: [] },
+            { id: "MDV", code: "462", iso2: "mv", capital: "Male", capAliases: ["island of male", "male island", "male'"], name: "Maldives", region: "Asia", coords: [73.22, 3.20], pin: true, aliases: ["malediven"] },
+            { id: "MNG", code: "496", iso2: "mn", capital: "Ulaanbaatar", capAliases: ["ulan bator"], name: "Mongolia", region: "Asia", coords: [103.85, 46.86], aliases: ["mongolei"] },
+            { id: "MMR", code: "104", iso2: "mm", capital: "Naypyidaw", capAliases: ["naypyitaw", "rangun", "yangon"], name: "Myanmar", region: "Asia", coords: [95.96, 21.91], aliases: ["burma", "birma"] },
+            { id: "NPL", code: "524", iso2: "np", capital: "Kathmandu", capAliases: [], name: "Nepal", region: "Asia", coords: [84.12, 28.39], aliases: [] },
+            { id: "PRK", code: "408", iso2: "kp", capital: "Pyongyang", capAliases: ["pjoengjang", "pjongjang"], name: "North Korea", region: "Asia", coords: [127.51, 40.34], aliases: ["dprk", "nordkorea"] },
+            { id: "OMN", code: "512", iso2: "om", capital: "Muscat", capAliases: ["maskat"], name: "Oman", region: "Asia", coords: [55.98, 21.47], aliases: [] },
+            { id: "PAK", code: "586", iso2: "pk", capital: "Islamabad", capAliases: [], name: "Pakistan", region: "Asia", coords: [69.35, 30.38], aliases: [] },
+            { id: "PSE", code: "275", iso2: "ps", capital: "Ramallah", capAliases: ["jerusalem"], name: "Palestine", region: "Asia", coords: [35.23, 31.95], pin: true, aliases: ["palaestina", "palastina"] },
+            { id: "PHL", code: "608", iso2: "ph", capital: "Manila", capAliases: [], name: "Philippines", region: "Asia", coords: [121.77, 12.88], aliases: ["philippinen"] },
+            { id: "QAT", code: "634", iso2: "qa", capital: "Doha", capAliases: [], name: "Qatar", region: "Asia", coords: [51.18, 25.35], pin: true, aliases: ["katar"] },
+            { id: "SAU", code: "682", iso2: "sa", capital: "Riyadh", capAliases: ["riad"], name: "Saudi Arabia", region: "Asia", coords: [45.08, 23.89], aliases: ["saudi arabien", "ksa"] },
+            { id: "SGP", code: "702", iso2: "sg", capital: "Singapore", capAliases: ["singapur"], name: "Singapore", region: "Asia", coords: [103.82, 1.35], pin: true, aliases: ["singapur"] },
+            { id: "KOR", code: "410", iso2: "kr", capital: "Seoul", capAliases: [], name: "South Korea", region: "Asia", coords: [127.77, 35.91], aliases: ["korea", "suedkorea", "sudkorea"] },
+            { id: "LKA", code: "144", iso2: "lk", capital: "Colombo", capAliases: ["sri jayawardenepura kotte", "kotte"], name: "Sri Lanka", region: "Asia", coords: [80.77, 7.87], aliases: ["ceylon"] },
+            { id: "SYR", code: "760", iso2: "sy", capital: "Damascus", capAliases: ["damaskus"], name: "Syria", region: "Asia", coords: [38.99, 34.80], aliases: ["syrien"] },
+            { id: "TWN", code: "158", iso2: "tw", capital: "Taipei", capAliases: ["taipeh"], name: "Taiwan", region: "Asia", coords: [120.96, 23.70], aliases: ["roc", "formosa"] },
+            { id: "TJK", code: "762", iso2: "tj", capital: "Dushanbe", capAliases: ["duschanbe"], name: "Tajikistan", region: "Asia", coords: [71.28, 38.86], aliases: ["tadschikistan"] },
+            { id: "THA", code: "764", iso2: "th", capital: "Bangkok", capAliases: ["krung thep"], name: "Thailand", region: "Asia", coords: [100.99, 15.87], aliases: ["siam"] },
+            { id: "TLS", code: "626", iso2: "tl", capital: "Dili", capAliases: [], name: "Timor-Leste", region: "Asia", coords: [125.73, -8.87], pin: true, aliases: ["osttimor"] },
+            { id: "TUR", code: "792", iso2: "tr", capital: "Ankara", capAliases: [], name: "Turkey", region: "Asia", coords: [35.24, 38.96], aliases: ["tuerkei", "turkei"] },
+            { id: "TKM", code: "795", iso2: "tm", capital: "Ashgabat", capAliases: ["aschgabat"], name: "Turkmenistan", region: "Asia", coords: [59.56, 38.97], aliases: [] },
+            { id: "ARE", code: "784", iso2: "ae", capital: "Abu Dhabi", capAliases: ["dubai"], name: "United Arab Emirates", region: "Asia", coords: [53.85, 23.42], aliases: ["uae", "vae"] },
+            { id: "UZB", code: "860", iso2: "uz", capital: "Tashkent", capAliases: ["taschkent"], name: "Uzbekistan", region: "Asia", coords: [64.59, 41.38], aliases: ["usbekistan"] },
+            { id: "VNM", code: "704", iso2: "vn", capital: "Hanoi", capAliases: [], name: "Vietnam", region: "Asia", coords: [108.28, 14.06], aliases: [] },
+            { id: "YEM", code: "887", iso2: "ye", capital: "Sanaa", capAliases: ["sana'a"], name: "Yemen", region: "Asia", coords: [48.52, 15.55], aliases: ["jemen"] },
+
+            // ================= AFRICA: SOVEREIGN =================
+            { id: "DZA", code: "012", iso2: "dz", capital: "Algiers", capAliases: ["algier"], name: "Algeria", region: "Africa", coords: [1.66, 28.03], aliases: ["algerien"] },
+            { id: "AGO", code: "024", iso2: "ao", capital: "Luanda", capAliases: [], name: "Angola", region: "Africa", coords: [17.87, -11.20], aliases: [] },
+            { id: "BEN", code: "204", iso2: "bj", capital: "Porto-Novo", capAliases: ["cotonou", "porto novo"], name: "Benin", region: "Africa", coords: [2.32, 9.31], aliases: [] },
+            { id: "BWA", code: "072", iso2: "bw", capital: "Gaborone", capAliases: [], name: "Botswana", region: "Africa", coords: [24.68, -22.33], aliases: [] },
+            { id: "BFA", code: "854", iso2: "bf", capital: "Ouagadougou", capAliases: [], name: "Burkina Faso", region: "Africa", coords: [-1.56, 12.24], aliases: [] },
+            { id: "BDI", code: "108", iso2: "bi", capital: "Gitega", capAliases: ["bujumbura"], name: "Burundi", region: "Africa", coords: [29.92, -3.37], aliases: [] },
+            { id: "CPV", code: "132", iso2: "cv", capital: "Praia", capAliases: [], name: "Cabo Verde", region: "Africa", coords: [-24.01, 16.00], pin: true, aliases: ["cape verde", "kap verde"] },
+            { id: "CMR", code: "120", iso2: "cm", capital: "Yaounde", capAliases: ["jaunde"], name: "Cameroon", region: "Africa", coords: [12.35, 7.37], aliases: ["kamerun"] },
+            { id: "CAF", code: "140", iso2: "cf", capital: "Bangui", capAliases: [], name: "Central African Republic", region: "Africa", coords: [20.94, 6.61], aliases: ["car", "zentralafrikanische republik"] },
+            { id: "TCD", code: "148", iso2: "td", capital: "N'Djamena", capAliases: ["ndjamena"], name: "Chad", region: "Africa", coords: [18.73, 15.45], aliases: ["tschad"] },
+            { id: "COM", code: "174", iso2: "km", capital: "Moroni", capAliases: [], name: "Comoros", region: "Africa", coords: [43.87, -11.88], pin: true, aliases: ["komoren"] },
+            { id: "COD", code: "180", iso2: "cd", capital: "Kinshasa", capAliases: [], name: "DR Congo", region: "Africa", coords: [21.76, -4.04], aliases: ["drc", "kongo kinshasa", "zaire", "demokratische republik kongo"] },
+            { id: "COG", code: "178", iso2: "cg", capital: "Brazzaville", capAliases: [], name: "Republic of the Congo", region: "Africa", coords: [15.83, -0.23], aliases: ["congo", "kongo brazzaville"] },
+            { id: "CIV", code: "384", iso2: "ci", capital: "Yamoussoukro", capAliases: ["abidjan"], name: "Ivory Coast", region: "Africa", coords: [-5.55, 7.54], aliases: ["cote divoire", "elfenbeinkueste"] },
+            { id: "DJI", code: "262", iso2: "dj", capital: "Djibouti", capAliases: ["dschibuti"], name: "Djibouti", region: "Africa", coords: [42.59, 11.83], aliases: ["dschibuti"] },
+            { id: "EGY", code: "818", iso2: "eg", capital: "Cairo", capAliases: ["kairo"], name: "Egypt", region: "Africa", coords: [30.80, 26.82], aliases: ["aegypten", "agypten"] },
+            { id: "GNQ", code: "226", iso2: "gq", capital: "Malabo", capAliases: ["oyala"], name: "Equatorial Guinea", region: "Africa", coords: [10.27, 1.65], aliases: ["aequatorialguinea"] },
+            { id: "ERI", code: "232", iso2: "er", capital: "Asmara", capAliases: [], name: "Eritrea", region: "Africa", coords: [39.78, 15.18], aliases: [] },
+            { id: "SWZ", code: "748", iso2: "sz", capital: "Mbabane", capAliases: ["lobamba"], name: "Eswatini", region: "Africa", coords: [31.47, -26.52], aliases: ["swaziland"] },
+            { id: "ETH", code: "231", iso2: "et", capital: "Addis Ababa", capAliases: ["addis abeba"], name: "Ethiopia", region: "Africa", coords: [40.49, 9.15], aliases: ["aethiopien", "athiopien"] },
+            { id: "GAB", code: "266", iso2: "ga", capital: "Libreville", capAliases: [], name: "Gabon", region: "Africa", coords: [11.61, -0.80], aliases: ["gabun"] },
+            { id: "GMB", code: "270", iso2: "gm", capital: "Banjul", capAliases: [], name: "Gambia", region: "Africa", coords: [-15.31, 13.44], aliases: [] },
+            { id: "GHA", code: "288", iso2: "gh", capital: "Accra", capAliases: [], name: "Ghana", region: "Africa", coords: [-1.02, 7.95], aliases: [] },
+            { id: "GIN", code: "324", iso2: "gn", capital: "Conakry", capAliases: [], name: "Guinea", region: "Africa", coords: [-9.70, 9.95], aliases: [] },
+            { id: "GNB", code: "624", iso2: "gw", capital: "Bissau", capAliases: [], name: "Guinea-Bissau", region: "Africa", coords: [-15.18, 11.80], aliases: [] },
+            { id: "KEN", code: "404", iso2: "ke", capital: "Nairobi", capAliases: [], name: "Kenya", region: "Africa", coords: [37.91, -0.02], aliases: ["kenia"] },
+            { id: "LSO", code: "426", iso2: "ls", capital: "Maseru", capAliases: [], name: "Lesotho", region: "Africa", coords: [28.23, -29.61], aliases: [] },
+            { id: "LBR", code: "430", iso2: "lr", capital: "Monrovia", capAliases: [], name: "Liberia", region: "Africa", coords: [-9.43, 6.43], aliases: [] },
+            { id: "LBY", code: "434", iso2: "ly", capital: "Tripoli", capAliases: ["tripolis"], name: "Libya", region: "Africa", coords: [17.23, 26.34], aliases: ["libyen"] },
+            { id: "MDG", code: "450", iso2: "mg", capital: "Antananarivo", capAliases: ["tana"], name: "Madagascar", region: "Africa", coords: [46.87, -18.77], aliases: ["madagaskar"] },
+            { id: "MWI", code: "454", iso2: "mw", capital: "Lilongwe", capAliases: [], name: "Malawi", region: "Africa", coords: [34.30, -13.25], aliases: [] },
+            { id: "MLI", code: "466", iso2: "ml", capital: "Bamako", capAliases: [], name: "Mali", region: "Africa", coords: [-3.99, 17.57], aliases: [] },
+            { id: "MRT", code: "478", iso2: "mr", capital: "Nouakchott", capAliases: [], name: "Mauritania", region: "Africa", coords: [-10.94, 21.01], aliases: ["mauretanien"] },
+            { id: "MUS", code: "480", iso2: "mu", capital: "Port Louis", capAliases: [], name: "Mauritius", region: "Africa", coords: [57.55, -20.35], pin: true, aliases: [] },
+            { id: "MAR", code: "504", iso2: "ma", capital: "Rabat", capAliases: ["casablanca"], name: "Morocco", region: "Africa", coords: [-7.09, 31.79], aliases: ["marokko"] },
+            { id: "MOZ", code: "508", iso2: "mz", capital: "Maputo", capAliases: ["lourenco marques"], name: "Mozambique", region: "Africa", coords: [35.53, -18.67], aliases: ["mosambik"] },
+            { id: "NAM", code: "516", iso2: "na", capital: "Windhoek", capAliases: ["windhuk"], name: "Namibia", region: "Africa", coords: [18.49, -22.96], aliases: [] },
+            { id: "NER", code: "562", iso2: "ne", capital: "Niamey", capAliases: [], name: "Niger", region: "Africa", coords: [8.08, 17.61], aliases: [] },
+            { id: "NGA", code: "566", iso2: "ng", capital: "Abuja", capAliases: ["lagos"], name: "Nigeria", region: "Africa", coords: [8.68, 9.08], aliases: [] },
+            { id: "RWA", code: "646", iso2: "rw", capital: "Kigali", capAliases: [], name: "Rwanda", region: "Africa", coords: [29.87, -1.94], aliases: ["ruanda"] },
+            { id: "STP", code: "678", iso2: "st", capital: "Sao Tome", capAliases: [], name: "Sao Tome and Principe", region: "Africa", coords: [6.61, 0.19], pin: true, aliases: [] },
+            { id: "SEN", code: "686", iso2: "sn", capital: "Dakar", capAliases: [], name: "Senegal", region: "Africa", coords: [-14.45, 14.50], aliases: [] },
+            { id: "SYC", code: "690", iso2: "sc", capital: "Victoria", capAliases: [], name: "Seychelles", region: "Africa", coords: [55.49, -4.68], pin: true, aliases: ["seychellen"] },
+            { id: "SLE", code: "694", iso2: "sl", capital: "Freetown", capAliases: [], name: "Sierra Leone", region: "Africa", coords: [-11.78, 8.46], aliases: [] },
+            { id: "SOM", code: "706", iso2: "so", capital: "Mogadishu", capAliases: ["mogadischu"], name: "Somalia", region: "Africa", coords: [46.20, 5.15], aliases: [] },
+            { id: "ZAF", code: "710", iso2: "za", capital: "Pretoria", capAliases: ["cape town", "kapstadt", "bloemfontein"], name: "South Africa", region: "Africa", coords: [22.94, -30.56], aliases: ["suedafrika", "sudafrika"] },
+            { id: "SSD", code: "728", iso2: "ss", capital: "Juba", capAliases: [], name: "South Sudan", region: "Africa", coords: [31.31, 6.88], aliases: ["suedsudan"] },
+            { id: "SDN", code: "729", iso2: "sd", capital: "Khartoum", capAliases: ["khartum"], name: "Sudan", region: "Africa", coords: [30.22, 12.86], aliases: [] },
+            { id: "TZA", code: "834", iso2: "tz", capital: "Dodoma", capAliases: ["dar es salaam"], name: "Tanzania", region: "Africa", coords: [34.89, -6.37], aliases: ["tansania"] },
+            { id: "TGO", code: "768", iso2: "tg", capital: "Lome", capAliases: [], name: "Togo", region: "Africa", coords: [0.82, 8.62], aliases: [] },
+            { id: "TUN", code: "788", iso2: "tn", capital: "Tunis", capAliases: [], name: "Tunisia", region: "Africa", coords: [9.54, 33.89], aliases: ["tunesien"] },
+            { id: "UGA", code: "800", iso2: "ug", capital: "Kampala", capAliases: [], name: "Uganda", region: "Africa", coords: [32.29, 1.37], aliases: [] },
+            { id: "ZMB", code: "894", iso2: "zm", capital: "Lusaka", capAliases: [], name: "Zambia", region: "Africa", coords: [27.85, -13.13], aliases: ["sambia"] },
+            { id: "ZWE", code: "716", iso2: "zw", capital: "Harare", capAliases: ["salisbury"], name: "Zimbabwe", region: "Africa", coords: [29.15, -19.02], aliases: ["simbabwe"] },
+
+            // ================= NORTH AMERICA: SOVEREIGN =================
+            { id: "ATG", code: "028", iso2: "ag", capital: "St. John's", capAliases: ["saint johns", "st johns"], name: "Antigua and Barbuda", region: "North America", coords: [-61.80, 17.06], pin: true, aliases: [] },
+            { id: "BHS", code: "044", iso2: "bs", capital: "Nassau", capAliases: [], name: "Bahamas", region: "North America", coords: [-77.40, 25.03], pin: true, aliases: [] },
+            { id: "BRB", code: "052", iso2: "bb", capital: "Bridgetown", capAliases: [], name: "Barbados", region: "North America", coords: [-59.54, 13.19], pin: true, aliases: [] },
+            { id: "BLZ", code: "084", iso2: "bz", capital: "Belmopan", capAliases: ["belize city"], name: "Belize", region: "North America", coords: [-88.50, 17.19], aliases: [] },
+            { id: "CAN", code: "124", iso2: "ca", capital: "Ottawa", capAliases: [], name: "Canada", region: "North America", coords: [-106.35, 56.13], aliases: ["kanada"] },
+            { id: "CRI", code: "188", iso2: "cr", capital: "San Jose", capAliases: ["san josé"], name: "Costa Rica", region: "North America", coords: [-83.75, 9.75], aliases: [] },
+            { id: "CUB", code: "192", iso2: "cu", capital: "Havana", capAliases: ["havanna", "la habana"], name: "Cuba", region: "North America", coords: [-77.78, 21.52], aliases: ["kuba"] },
+            { id: "DMA", code: "212", iso2: "dm", capital: "Roseau", capAliases: [], name: "Dominica", region: "North America", coords: [-61.37, 15.41], pin: true, aliases: [] },
+            { id: "DOM", code: "214", iso2: "do", capital: "Santo Domingo", capAliases: [], name: "Dominican Republic", region: "North America", coords: [-70.16, 18.74], aliases: ["dom rep", "dominikanische republik"] },
+            { id: "SLV", code: "222", iso2: "sv", capital: "San Salvador", capAliases: [], name: "El Salvador", region: "North America", coords: [-88.90, 13.79], aliases: [] },
+            { id: "GRD", code: "308", iso2: "gd", capital: "St. George's", capAliases: ["saint georges", "st georges"], name: "Grenada", region: "North America", coords: [-61.68, 12.12], pin: true, aliases: [] },
+            { id: "GTM", code: "320", iso2: "gt", capital: "Guatemala City", capAliases: ["guatemala stadt", "guatemala"], name: "Guatemala", region: "North America", coords: [-90.23, 15.78], aliases: [] },
+            { id: "HTI", code: "332", iso2: "ht", capital: "Port-au-Prince", capAliases: ["port au prince"], name: "Haiti", region: "North America", coords: [-72.29, 18.97], aliases: [] },
+            { id: "HND", code: "340", iso2: "hn", capital: "Tegucigalpa", capAliases: [], name: "Honduras", region: "North America", coords: [-86.24, 15.20], aliases: [] },
+            { id: "JAM", code: "388", iso2: "jm", capital: "Kingston", capAliases: [], name: "Jamaica", region: "North America", coords: [-77.30, 18.11], pin: true, aliases: ["jamaika"] },
+            { id: "MEX", code: "484", iso2: "mx", capital: "Mexico City", capAliases: ["mexiko stadt", "mexico", "ciudad de mexico"], name: "Mexico", region: "North America", coords: [-102.55, 23.63], aliases: ["mexiko"] },
+            { id: "NIC", code: "558", iso2: "ni", capital: "Managua", capAliases: [], name: "Nicaragua", region: "North America", coords: [-85.21, 12.87], aliases: [] },
+            { id: "PAN", code: "591", iso2: "pa", capital: "Panama City", capAliases: ["panama stadt", "panama"], name: "Panama", region: "North America", coords: [-80.78, 8.54], aliases: [] },
+            { id: "KNA", code: "659", iso2: "kn", capital: "Basseterre", capAliases: [], name: "Saint Kitts and Nevis", region: "North America", coords: [-62.78, 17.36], pin: true, aliases: ["st kitts"] },
+            { id: "LCA", code: "662", iso2: "lc", capital: "Castries", capAliases: [], name: "Saint Lucia", region: "North America", coords: [-60.98, 13.91], pin: true, aliases: ["st lucia"] },
+            { id: "VCT", code: "670", iso2: "vc", capital: "Kingstown", capAliases: [], name: "Saint Vincent and the Grenadines", region: "North America", coords: [-61.29, 12.98], pin: true, aliases: ["st vincent"] },
+            { id: "TTO", code: "780", iso2: "tt", capital: "Port of Spain", capAliases: [], name: "Trinidad and Tobago", region: "North America", coords: [-61.22, 10.69], pin: true, aliases: ["trinidad"] },
+            { id: "USA", code: "840", iso2: "us", capital: "Washington, D.C.", capAliases: ["washington", "washington dc", "dc"], name: "United States", region: "North America", coords: [-98.58, 39.83], aliases: ["usa", "us", "vereinigte staaten", "amerika"] },
+
+            // ================= SOUTH AMERICA: SOVEREIGN =================
+            { id: "ARG", code: "032", iso2: "ar", capital: "Buenos Aires", capAliases: [], name: "Argentina", region: "South America", coords: [-63.62, -38.42], aliases: ["argentinien"] },
+            { id: "BOL", code: "068", iso2: "bo", capital: "Sucre", capAliases: ["la paz"], name: "Bolivia", region: "South America", coords: [-63.59, -16.29], aliases: ["bolivien"] },
+            { id: "BRA", code: "076", iso2: "br", capital: "Brasilia", capAliases: ["brasília", "rio de janeiro"], name: "Brazil", region: "South America", coords: [-51.93, -14.24], aliases: ["brasilien"] },
+            { id: "CHL", code: "152", iso2: "cl", capital: "Santiago", capAliases: ["santiago de chile"], name: "Chile", region: "South America", coords: [-71.54, -35.68], aliases: [] },
+            { id: "COL", code: "170", iso2: "co", capital: "Bogota", capAliases: ["bogotá"], name: "Colombia", region: "South America", coords: [-74.30, 4.57], aliases: ["kolumbien"] },
+            { id: "ECU", code: "218", iso2: "ec", capital: "Quito", capAliases: [], name: "Ecuador", region: "South America", coords: [-78.18, -1.83], aliases: [] },
+            { id: "GUY", code: "328", iso2: "gy", capital: "Georgetown", capAliases: [], name: "Guyana", region: "South America", coords: [-58.93, 4.86], aliases: [] },
+            { id: "PRY", code: "600", iso2: "py", capital: "Asuncion", capAliases: ["asunción"], name: "Paraguay", region: "South America", coords: [-58.44, -23.44], aliases: [] },
+            { id: "PER", code: "604", iso2: "pe", capital: "Lima", capAliases: [], name: "Peru", region: "South America", coords: [-75.02, -9.19], aliases: [] },
+            { id: "SUR", code: "740", iso2: "sr", capital: "Paramaribo", capAliases: [], name: "Suriname", region: "South America", coords: [-56.03, 3.92], aliases: ["surinam"] },
+            { id: "URY", code: "858", iso2: "uy", capital: "Montevideo", capAliases: [], name: "Uruguay", region: "South America", coords: [-55.77, -32.52], aliases: [] },
+            { id: "VEN", code: "862", iso2: "ve", capital: "Caracas", capAliases: [], name: "Venezuela", region: "South America", coords: [-66.59, 6.42], aliases: [] },
+
+            // ================= OCEANIA: SOVEREIGN =================
+            { id: "AUS", code: "036", iso2: "au", capital: "Canberra", capAliases: ["sydney", "melbourne"], name: "Australia", region: "Oceania", coords: [133.78, -25.27], aliases: ["australien"] },
+            { id: "FJI", code: "242", iso2: "fj", capital: "Suva", capAliases: [], name: "Fiji", region: "Oceania", coords: [178.07, -17.71], pin: true, aliases: ["fidschi"] },
+            { id: "KIR", code: "296", iso2: "ki", capital: "South Tarawa", capAliases: ["tarawa"], name: "Kiribati", region: "Oceania", coords: [-157.36, 1.87], pin: true, aliases: [] },
+            { id: "MHL", code: "584", iso2: "mh", capital: "Majuro", capAliases: [], name: "Marshall Islands", region: "Oceania", coords: [171.18, 7.13], pin: true, aliases: ["marshallinseln"] },
+            { id: "FSM", code: "583", iso2: "fm", capital: "Palikir", capAliases: [], name: "Micronesia", region: "Oceania", coords: [150.55, 7.43], pin: true, aliases: ["mikronesien"] },
+            { id: "NRU", code: "520", iso2: "nr", capital: "Yaren", capAliases: [], name: "Nauru", region: "Oceania", coords: [166.93, -0.52], pin: true, aliases: [] },
+            { id: "NZL", code: "554", iso2: "nz", capital: "Wellington", capAliases: ["auckland"], name: "New Zealand", region: "Oceania", coords: [174.89, -40.90], aliases: ["neuseeland"] },
+            { id: "PLW", code: "585", iso2: "pw", capital: "Ngerulmud", capAliases: ["melekeok", "koror"], name: "Palau", region: "Oceania", coords: [134.58, 7.51], pin: true, aliases: [] },
+            { id: "PNG", code: "598", iso2: "pg", capital: "Port Moresby", capAliases: [], name: "Papua New Guinea", region: "Oceania", coords: [143.96, -6.31], aliases: ["papua neuguinea"] },
+            { id: "WSM", code: "882", iso2: "ws", capital: "Apia", capAliases: [], name: "Samoa", region: "Oceania", coords: [-172.10, -13.76], pin: true, aliases: ["western samoa"] },
+            { id: "SLB", code: "090", iso2: "sb", capital: "Honiara", capAliases: [], name: "Solomon Islands", region: "Oceania", coords: [160.16, -9.65], pin: true, aliases: ["salomonen"] },
+            { id: "TON", code: "776", iso2: "to", capital: "Nuku'alofa", capAliases: ["nukualofa"], name: "Tonga", region: "Oceania", coords: [-175.20, -21.18], pin: true, aliases: [] },
+            { id: "TUV", code: "798", iso2: "tv", capital: "Funafuti", capAliases: [], name: "Tuvalu", region: "Oceania", coords: [177.65, -7.11], pin: true, aliases: [] },
+            { id: "VUT", code: "548", iso2: "vu", capital: "Port Vila", capAliases: ["vila"], name: "Vanuatu", region: "Oceania", coords: [166.96, -15.38], pin: true, aliases: [] },
+
+            // ================= OVERSEAS TERRITORIES =================
+            { id: "PRI", isTerritory: true, parent: "USA", code: "630", iso2: "pr", capital: "San Juan", capAliases: [], name: "Puerto Rico", region: "North America", coords: [-66.59, 18.22], pin: true, aliases: ["puertorico"] },
+            { id: "GRL", isTerritory: true, parent: "Denmark", code: "304", iso2: "gl", capital: "Nuuk", capAliases: ["godthab"], name: "Greenland", region: "North America", coords: [-42.60, 71.70], aliases: ["groenland"] },
+            { id: "GIB", isTerritory: true, parent: "UK", name: "Gibraltar", iso2: "gi", capital: "Gibraltar", capAliases: [], region: "Europe", coords: [-5.35, 36.14], pin: true, aliases: [] },
+            { id: "REU", isTerritory: true, parent: "France", code: "638", iso2: "re", capital: "Saint-Denis", capAliases: ["saint denis"], name: "Réunion", region: "Africa", coords: [55.53, -21.11], pin: true, aliases: ["reunion", "la reunion"] },
+            { id: "PYF", isTerritory: true, parent: "France", code: "258", iso2: "pf", capital: "Papeete", capAliases: [], name: "French Polynesia", region: "Oceania", coords: [-149.40, -17.67], pin: true, aliases: ["franzoesisch polynesien", "tahiti"] },
+            { id: "GUF", isTerritory: true, parent: "France", code: "254", iso2: "gf", capital: "Cayenne", capAliases: [], name: "French Guiana", region: "South America", coords: [-53.12, 3.93], pin: true, aliases: ["franzoesisch guayana", "guyane"] },
+            { id: "CYM", isTerritory: true, parent: "UK", code: "136", iso2: "ky", capital: "George Town", capAliases: ["georgetown"], name: "Cayman Islands", region: "North America", coords: [-81.25, 19.31], pin: true, aliases: ["cayman", "kaimaninseln"] },
+            { id: "VGB", isTerritory: true, parent: "UK", code: "092", iso2: "vg", capital: "Road Town", capAliases: [], name: "British Virgin Islands", region: "North America", coords: [-64.63, 18.42], pin: true, aliases: ["bvi", "britische jungferninseln"] },
+            { id: "VIR", isTerritory: true, parent: "USA", code: "850", iso2: "vi", capital: "Charlotte Amalie", capAliases: [], name: "United States Virgin Islands", region: "North America", coords: [-64.89, 18.33], pin: true, aliases: ["usvi", "amerikanische jungferninseln"] },
+            { id: "BON", isTerritory: true, parent: "Netherlands", code: "535", iso2: "bq", capital: "Kralendijk", capAliases: [], name: "Bonaire", region: "North America", coords: [-68.26, 12.18], pin: true, aliases: ["bes inseln", "caribbean netherlands", "karibische niederlande", "saba", "sint eustatius"] },
+            { id: "BMU", isTerritory: true, parent: "UK", code: "060", iso2: "bm", capital: "Hamilton", capAliases: [], name: "Bermuda", region: "North America", coords: [-64.75, 32.30], pin: true, aliases: ["bermudas"] },
+            { id: "ABW", isTerritory: true, parent: "Netherlands", code: "533", iso2: "aw", capital: "Oranjestad", capAliases: [], name: "Aruba", region: "North America", coords: [-69.96, 12.52], pin: true, aliases: [] },
+            { id: "CUW", isTerritory: true, parent: "Netherlands", code: "531", iso2: "cw", capital: "Willemstad", capAliases: [], name: "Curaçao", region: "North America", coords: [-68.99, 12.16], pin: true, aliases: ["curacao"] },
+            { id: "FLK", isTerritory: true, parent: "UK", code: "238", iso2: "fk", capital: "Stanley", capAliases: [], name: "Falkland Islands", region: "South America", coords: [-59.52, -51.79], pin: true, aliases: ["falklandinseln", "malvinas"] },
+            { id: "NCL", isTerritory: true, parent: "France", code: "540", iso2: "nc", capital: "Noumea", capAliases: [], name: "New Caledonia", region: "Oceania", coords: [165.61, -20.90], pin: true, aliases: ["neukaledonien"] },
+            { id: "GUM", isTerritory: true, parent: "USA", code: "316", iso2: "gu", capital: "Hagatna", capAliases: ["agana"], name: "Guam", region: "Oceania", coords: [144.79, 13.44], pin: true, aliases: [] },
+            { id: "ASM", isTerritory: true, parent: "USA", code: "016", iso2: "as", capital: "Pago Pago", capAliases: [], name: "American Samoa", region: "Oceania", coords: [-170.70, -14.27], pin: true, aliases: ["amerikanisch samoa"] },
+            { id: "FRO", isTerritory: true, parent: "Denmark", code: "234", iso2: "fo", capital: "Torshavn", capAliases: [], name: "Faroe Islands", region: "Europe", coords: [-6.91, 61.89], pin: true, aliases: ["faeroeer", "faroer"] },
+            { id: "ALA", isTerritory: true, parent: "Finland", code: "248", iso2: "ax", capital: "Mariehamn", capAliases: [], name: "Åland Islands", region: "Europe", coords: [19.95, 60.17], pin: true, aliases: ["aland"] },
+
+            // ================= ADDITIONAL OVERSEAS & EXTERNAL TERRITORIES =================
+            { id: "NFK", isTerritory: true, parent: "Australia", code: "574", iso2: "nf", capital: "Kingston", capAliases: [], name: "Norfolk Island", region: "Oceania", coords: [167.95, -29.04], pin: true, aliases: ["norfolkinsel", "norfolk"] },
+            { id: "CXR", isTerritory: true, parent: "Australia", code: "162", iso2: "cx", capital: "Flying Fish Cove", capAliases: [], name: "Christmas Island", region: "Oceania", coords: [105.69, -10.45], pin: true, aliases: ["weihnachtsinsel"] },
+            { id: "CCK", isTerritory: true, parent: "Australia", code: "166", iso2: "cc", capital: "West Island", capAliases: [], name: "Cocos (Keeling) Islands", region: "Oceania", coords: [96.87, -12.16], pin: true, aliases: ["cocos islands", "kokosinseln", "keeling islands"] },
+            { id: "SJM", isTerritory: true, parent: "Norway", code: "744", iso2: "sj", capital: "Longyearbyen", capAliases: [], name: "Svalbard", region: "Europe", coords: [16.00, 78.22], pin: true, aliases: ["spitzbergen", "svalbard and jan mayen", "jan mayen"] },
+            { id: "PCN", isTerritory: true, parent: "UK", code: "612", iso2: "pn", capital: "Adamstown", capAliases: [], name: "Pitcairn Islands", region: "Oceania", coords: [-130.10, -25.07], pin: true, aliases: ["pitcairn", "pitcairninseln"] },
+            { id: "SHN", isTerritory: true, parent: "UK", code: "654", iso2: "sh", capital: "Jamestown", capAliases: [], name: "Saint Helena, Ascension and Tristan da Cunha", region: "Africa", coords: [-5.71, -15.96], pin: true, aliases: ["saint helena", "st helena", "sankt helena", "ascension", "tristan da cunha"] },
+            { id: "SGS", isTerritory: true, parent: "UK", code: "239", iso2: "gs", capital: "King Edward Point", capAliases: ["grytviken"], name: "South Georgia and the South Sandwich Islands", region: "South America", coords: [-36.58, -54.42], pin: true, aliases: ["south georgia", "suedgeorgien", "suedliche sandwichinseln"] },
+            { id: "IOT", isTerritory: true, parent: "UK", code: "086", iso2: "io", capital: "Diego Garcia", capAliases: [], name: "British Indian Ocean Territory", region: "Asia", coords: [72.42, -7.33], pin: true, aliases: ["biot", "chagos", "britisches territorium im indischen ozean"] },
+            { id: "TKL", isTerritory: true, parent: "New Zealand", code: "772", iso2: "tk", capital: "Fakaofo", capAliases: ["atafu", "nukunonu"], name: "Tokelau", region: "Oceania", coords: [-171.85, -9.20], pin: true, aliases: [] },
+            { id: "NIU", isTerritory: true, parent: "New Zealand", code: "570", iso2: "nu", capital: "Alofi", capAliases: [], name: "Niue", region: "Oceania", coords: [-169.87, -19.05], pin: true, aliases: [] },
+            { id: "COK", isTerritory: true, parent: "New Zealand", code: "184", iso2: "ck", capital: "Avarua", capAliases: [], name: "Cook Islands", region: "Oceania", coords: [-159.78, -21.23], pin: true, aliases: ["cookinseln"] },
+            { id: "WLF", isTerritory: true, parent: "France", code: "876", iso2: "wf", capital: "Mata-Utu", capAliases: ["mata utu"], name: "Wallis and Futuna", region: "Oceania", coords: [-176.17, -13.28], pin: true, aliases: ["wallis und futuna"] },
+            { id: "SPM", isTerritory: true, parent: "France", code: "666", iso2: "pm", capital: "Saint-Pierre", capAliases: ["saint pierre"], name: "Saint Pierre and Miquelon", region: "North America", coords: [-56.18, 46.88], pin: true, aliases: ["st pierre and miquelon", "saint pierre und miquelon"] },
+            { id: "MSR", isTerritory: true, parent: "UK", code: "500", iso2: "ms", capital: "Plymouth", capAliases: ["brades"], name: "Montserrat", region: "North America", coords: [-62.19, 16.74], pin: true, aliases: [] },
+            { id: "AIA", isTerritory: true, parent: "UK", code: "660", iso2: "ai", capital: "The Valley", capAliases: [], name: "Anguilla", region: "North America", coords: [-63.06, 18.22], pin: true, aliases: [] },
+            { id: "TCA", isTerritory: true, parent: "UK", code: "796", iso2: "tc", capital: "Cockburn Town", capAliases: [], name: "Turks and Caicos Islands", region: "North America", coords: [-71.79, 21.69], pin: true, aliases: ["turks and caicos", "turks und caicosinseln"] },
+            { id: "MNP", isTerritory: true, parent: "USA", code: "580", iso2: "mp", capital: "Saipan", capAliases: [], name: "Northern Mariana Islands", region: "Oceania", coords: [145.75, 15.18], pin: true, aliases: ["noerdliche marianen", "northern marianas", "marianen"] },
+            { id: "GLP", isTerritory: true, parent: "France", code: "312", iso2: "gp", capital: "Basse-Terre", capAliases: ["basse terre", "pointe a pitre"], name: "Guadeloupe", region: "North America", coords: [-61.55, 16.26], pin: true, aliases: [] },
+            { id: "MTQ", isTerritory: true, parent: "France", code: "474", iso2: "mq", capital: "Fort-de-France", capAliases: ["fort de france"], name: "Martinique", region: "North America", coords: [-61.02, 14.64], pin: true, aliases: [] },
+            { id: "MYT", isTerritory: true, parent: "France", code: "175", iso2: "yt", capital: "Mamoudzou", capAliases: [], name: "Mayotte", region: "Africa", coords: [45.16, -12.82], pin: true, aliases: [] },
+            { id: "SXM", isTerritory: true, parent: "Netherlands", code: "534", iso2: "sx", capital: "Philipsburg", capAliases: [], name: "Sint Maarten", region: "North America", coords: [-63.05, 18.04], pin: true, aliases: ["st maarten"] },
+            { id: "BLM", isTerritory: true, parent: "France", code: "652", iso2: "bl", capital: "Gustavia", capAliases: [], name: "Saint Barthélemy", region: "North America", coords: [-62.83, 17.90], pin: true, aliases: ["st barts", "saint barthelemy"] },
+            { id: "MAF", isTerritory: true, parent: "France", code: "663", iso2: "mf", capital: "Marigot", capAliases: [], name: "Saint Martin", region: "North America", coords: [-63.08, 18.07], pin: true, aliases: ["st martin"] },
+            { id: "IMN", isTerritory: true, parent: "UK", code: "833", iso2: "im", capital: "Douglas", capAliases: [], name: "Isle of Man", region: "Europe", coords: [-4.54, 54.23], pin: true, aliases: [] },
+            { id: "JEY", isTerritory: true, parent: "UK", code: "832", iso2: "je", capital: "Saint Helier", capAliases: ["st helier"], name: "Jersey", region: "Europe", coords: [-2.13, 49.21], pin: true, aliases: [] },
+            { id: "GGY", isTerritory: true, parent: "UK", code: "831", iso2: "gg", capital: "Saint Peter Port", capAliases: ["st peter port"], name: "Guernsey", region: "Europe", coords: [-2.58, 49.46], pin: true, aliases: [] },
+            { id: "HKG", isTerritory: true, parent: "China", code: "344", iso2: "hk", capital: "Hong Kong", capAliases: ["victoria"], name: "Hong Kong", region: "Asia", coords: [114.16, 22.31], pin: true, aliases: ["hongkong"] },
+            { id: "MAC", isTerritory: true, parent: "China", code: "446", iso2: "mo", capital: "Macao", capAliases: ["macau"], name: "Macao", region: "Asia", coords: [113.54, 22.19], pin: true, aliases: ["macau"] }
+        ];
+
+        /********************************************************************
+         * 3B. US STATES DATABASE (50 US States with Coordinates & Postal Codes)
+         ********************************************************************/
+        const US_STATES = [
+            { id: "AL", name: "Alabama", capital: "Montgomery", region: "South", coords: [-86.90, 32.31], aliases: ["al"] },
+            { id: "AK", name: "Alaska", capital: "Juneau", region: "West", coords: [-152.40, 64.20], aliases: ["ak"] },
+            { id: "AZ", name: "Arizona", capital: "Phoenix", region: "West", coords: [-111.43, 34.04], aliases: ["az"] },
+            { id: "AR", name: "Arkansas", capital: "Little Rock", region: "South", coords: [-92.37, 35.20], aliases: ["ar"] },
+            { id: "CA", name: "California", capital: "Sacramento", region: "West", coords: [-119.41, 36.77], aliases: ["ca", "kalifornien"] },
+            { id: "CO", name: "Colorado", capital: "Denver", region: "West", coords: [-105.78, 39.55], aliases: ["co"] },
+            { id: "CT", name: "Connecticut", capital: "Hartford", region: "Northeast", coords: [-72.75, 41.60], aliases: ["ct"] },
+            { id: "DE", name: "Delaware", capital: "Dover", region: "South", coords: [-75.52, 38.91], aliases: ["de"] },
+            { id: "FL", name: "Florida", capital: "Tallahassee", region: "South", coords: [-81.51, 27.66], aliases: ["fl"] },
+            { id: "GA", name: "Georgia", capital: "Atlanta", region: "South", coords: [-82.90, 32.16], aliases: ["ga"] },
+            { id: "HI", name: "Hawaii", capital: "Honolulu", region: "West", coords: [-155.58, 19.89], aliases: ["hi"] },
+            { id: "ID", name: "Idaho", capital: "Boise", region: "West", coords: [-114.74, 44.06], aliases: ["id"] },
+            { id: "IL", name: "Illinois", capital: "Springfield", region: "Midwest", coords: [-89.39, 40.63], aliases: ["il"] },
+            { id: "IN", name: "Indiana", capital: "Indianapolis", region: "Midwest", coords: [-86.13, 40.26], aliases: ["in"] },
+            { id: "IA", name: "Iowa", capital: "Des Moines", region: "Midwest", coords: [-93.09, 41.87], aliases: ["ia"] },
+            { id: "KS", name: "Kansas", capital: "Topeka", region: "Midwest", coords: [-98.48, 39.01], aliases: ["ks"] },
+            { id: "KY", name: "Kentucky", capital: "Frankfort", region: "South", coords: [-84.27, 37.83], aliases: ["ky"] },
+            { id: "LA", name: "Louisiana", capital: "Baton Rouge", region: "South", coords: [-91.96, 30.98], aliases: ["la"] },
+            { id: "ME", name: "Maine", capital: "Augusta", region: "Northeast", coords: [-69.44, 45.25], aliases: ["me"] },
+            { id: "MD", name: "Maryland", capital: "Annapolis", region: "South", coords: [-76.64, 39.04], aliases: ["md"] },
+            { id: "MA", name: "Massachusetts", capital: "Boston", region: "Northeast", coords: [-71.38, 42.40], aliases: ["ma"] },
+            { id: "MI", name: "Michigan", capital: "Lansing", region: "Midwest", coords: [-85.60, 44.31], aliases: ["mi"] },
+            { id: "MN", name: "Minnesota", capital: "Saint Paul", region: "Midwest", coords: [-94.68, 46.72], aliases: ["mn"] },
+            { id: "MS", name: "Mississippi", capital: "Jackson", region: "South", coords: [-89.39, 32.35], aliases: ["ms"] },
+            { id: "MO", name: "Missouri", capital: "Jefferson City", region: "Midwest", coords: [-91.83, 37.96], aliases: ["mo"] },
+            { id: "MT", name: "Montana", capital: "Helena", region: "West", coords: [-110.36, 46.87], aliases: ["mt"] },
+            { id: "NE", name: "Nebraska", capital: "Lincoln", region: "Midwest", coords: [-99.90, 41.49], aliases: ["ne"] },
+            { id: "NV", name: "Nevada", capital: "Carson City", region: "West", coords: [-116.41, 38.80], aliases: ["nv"] },
+            { id: "NH", name: "New Hampshire", capital: "Concord", region: "Northeast", coords: [-71.57, 43.19], aliases: ["nh"] },
+            { id: "NJ", name: "New Jersey", capital: "Trenton", region: "Northeast", coords: [-74.40, 40.05], aliases: ["nj"] },
+            { id: "NM", name: "New Mexico", capital: "Santa Fe", region: "West", coords: [-105.93, 34.51], aliases: ["nm", "neumexiko"] },
+            { id: "NY", name: "New York", capital: "Albany", region: "Northeast", coords: [-75.52, 43.29], aliases: ["ny"] },
+            { id: "NC", name: "North Carolina", capital: "Raleigh", region: "South", coords: [-79.01, 35.75], aliases: ["nc", "nord carolina"] },
+            { id: "ND", name: "North Dakota", capital: "Bismarck", region: "Midwest", coords: [-101.00, 47.55], aliases: ["nd", "nord dakota"] },
+            { id: "OH", name: "Ohio", capital: "Columbus", region: "Midwest", coords: [-82.90, 40.41], aliases: ["oh"] },
+            { id: "OK", name: "Oklahoma", capital: "Oklahoma City", region: "South", coords: [-97.51, 35.46], aliases: ["ok"] },
+            { id: "OR", name: "Oregon", capital: "Salem", region: "West", coords: [-120.55, 43.80], aliases: ["or"] },
+            { id: "PA", name: "Pennsylvania", capital: "Harrisburg", region: "Northeast", coords: [-77.19, 41.20], aliases: ["pa"] },
+            { id: "RI", name: "Rhode Island", capital: "Providence", region: "Northeast", coords: [-71.47, 41.58], aliases: ["ri"] },
+            { id: "SC", name: "South Carolina", capital: "Columbia", region: "South", coords: [-81.16, 33.83], aliases: ["sc", "sued carolina"] },
+            { id: "SD", name: "South Dakota", capital: "Pierre", region: "Midwest", coords: [-99.90, 43.96], aliases: ["sd", "sued dakota"] },
+            { id: "TN", name: "Tennessee", capital: "Nashville", region: "South", coords: [-86.58, 35.51], aliases: ["tn"] },
+            { id: "TX", name: "Texas", capital: "Austin", region: "South", coords: [-99.90, 31.96], aliases: ["tx"] },
+            { id: "UT", name: "Utah", capital: "Salt Lake City", region: "West", coords: [-111.09, 39.32], aliases: ["ut"] },
+            { id: "VT", name: "Vermont", capital: "Montpelier", region: "Northeast", coords: [-72.57, 44.55], aliases: ["vt"] },
+            { id: "VA", name: "Virginia", capital: "Richmond", region: "South", coords: [-78.65, 37.43], aliases: ["va"] },
+            { id: "WA", name: "Washington", capital: "Olympia", region: "West", coords: [-120.74, 47.75], aliases: ["wa", "washington state"] },
+            { id: "WV", name: "West Virginia", capital: "Charleston", region: "South", coords: [-80.45, 38.59], aliases: ["wv"] },
+            { id: "WI", name: "Wisconsin", capital: "Madison", region: "Midwest", coords: [-89.61, 43.78], aliases: ["wi"] },
+            { id: "WY", name: "Wyoming", capital: "Cheyenne", region: "West", coords: [-107.29, 43.07], aliases: ["wy"] }
+        ];
+
+        // US State Regions Meta
+        const US_REGIONS = {
+            "Northeast": { color: "#38bdf8", center: [-74, 42], scale: 6.0 },
+            "Midwest":   { color: "#34d399", center: [-89, 41], scale: 5.0 },
+            "South":     { color: "#fbbf24", center: [-86, 33], scale: 4.8 },
+            "West":      { color: "#f43f5e", center: [-115, 40], scale: 4.2 }
+        };
+
+        /********************************************************************
+         * 4. STRING NORMALIZATION & TOKEN PREPARATION
+         ********************************************************************/
+        function normalizeStr(str) {
+            return (str || "")
+                .toLowerCase()
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .replace(/ß/g, "ss")
+                .replace(/[^a-z0-9\s]/g, " ")
+                .replace(/\s+/g, " ")
+                .trim();
+        }
+
+        // Initialize Country tokens
+        RAW_ENTITIES.forEach(e => {
+            e.normPrimary = normalizeStr(e.name);
+            e.normAll = [e.normPrimary, ...e.aliases.map(normalizeStr)];
+            if (e.capital) {
+                e.normCapPrimary = normalizeStr(e.capital);
+                e.normCapAll = [e.normCapPrimary, ...(e.capAliases || []).map(normalizeStr)];
+            } else {
+                e.normCapAll = [];
+            }
+            e.unlocked = false;
+            e.missed = false;
+        });
+
+        // Initialize US States tokens
+        US_STATES.forEach(s => {
+            s.normPrimary = normalizeStr(s.name);
+            s.normAll = [s.normPrimary, s.id.toLowerCase(), ...s.aliases.map(normalizeStr)];
+            s.normCapPrimary = normalizeStr(s.capital);
+            s.normCapAll = [s.normCapPrimary];
+            s.unlocked = false;
+            s.missed = false;
+            s.pin = true; // Pin representation on world map or US view
+        });
+
+        const CONFUSABLE_PAIRS = [
+            ["iran", "iraq"],
+            ["niger", "nigeria"],
+            ["mali", "malawi"],
+            ["austria", "australia"],
+            ["slovakia", "slovenia"],
+            ["gambia", "zambia"],
+            ["sudan", "south sudan"],
+            ["guinea", "guinea bissau", "equatorial guinea", "papua new guinea", "guyana", "french guiana"],
+            ["dominica", "dominican republic"],
+            ["dr congo", "republic of the congo"],
+            ["mauritania", "mauritius"],
+            ["latvia", "lithuania"],
+            ["iceland", "ireland"],
+            ["monaco", "morocco"],
+            ["paraguay", "uruguay"],
+            ["samoa", "american samoa"],
+            ["virgin islands", "british virgin islands", "united states virgin islands"]
+        ];
+
+        function levenshtein(a, b) {
+            const m = a.length, n = b.length;
+            if (Math.abs(m - n) > 3) return 99;
+            const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+            for (let i = 0; i <= m; i++) dp[i][0] = i;
+            for (let j = 0; j <= n; j++) dp[0][j] = j;
+            for (let i = 1; i <= m; i++) {
+                for (let j = 1; j <= n; j++) {
+                    const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+                    dp[i][j] = Math.min(
+                        dp[i - 1][j] + 1,
+                        dp[i][j - 1] + 1,
+                        dp[i - 1][j - 1] + cost
+                    );
+                }
+            }
+            return dp[m][n];
+        }
+
+        /********************************************************************
+         * 5. GAME MODES, STATES & CATEGORIES
+         *    category: "countries" | "states" | "capitals" | "flags"
+         *    playMode: "free" | "spotlight"
+         ********************************************************************/
+        let currentCategory = "countries";
+        let playMode = "free";
+        let spotlightTarget = null;
+        let spotlightStreak = 0;
+
+        let includeTerritoriesMode = false;
+        let borderHighlightIndex = 0;
+        const BORDER_MODES = [
+            { id: "off", label: "Aus", class: "" },
+            { id: "cyan", label: "Neon Cyan", class: "borders-cyan", dot: "bg-cyan-400" },
+            { id: "amber", label: "Gold / Amber", class: "borders-amber", dot: "bg-amber-400" },
+            { id: "white", label: "Dezent Weiß", class: "borders-white", dot: "bg-slate-200" }
+        ];
+
+        let fuzzyAutoMode = true;
+        let gameEnded = false;
+        let activeRegionFilter = "All";
+
+        let timerSeconds = 0;
+        let timerRunning = false;
+        let timerInterval = null;
+
+        // Flag Album Filter: 'all' | 'missing' | 'unlocked'
+        let flagAlbumFilter = "all";
+
+        function getActiveEntities() {
+            if (currentCategory === "states" || currentCategory === "uscapitals") {
+                return US_STATES;
+            }
+            if (currentCategory === "capitals" || currentCategory === "flags") {
+                return RAW_ENTITIES.filter(e => !e.isTerritory && (currentCategory === "capitals" ? !!e.capital : !!e.iso2));
+            }
+            // "countries"
+            return includeTerritoriesMode ? RAW_ENTITIES : RAW_ENTITIES.filter(e => !e.isTerritory);
+        }
+
+        function getCurrentRegionsMeta() {
+            return (currentCategory === "states" || currentCategory === "uscapitals") ? US_REGIONS : REGIONS;
+        }
+
+        /********************************************************************
+         * 6. FUZZY & EXACT MATCHING LOGIC BY CATEGORY
+         ********************************************************************/
+        function findEntityMatch(rawInput, allowFuzzy = false) {
+            const q = normalizeStr(rawInput);
+            if (!q || q.length < 2) return null;
+
+            const pool = getActiveEntities();
+
+            // Determine which tokens to check based on active category
+            const getTokenList = (item) => {
+                if (currentCategory === "capitals" || currentCategory === "uscapitals") {
+                    return item.normCapAll;
+                }
+                return item.normAll;
+            };
+
+            // 1. Exact Match on unguessed entity
+            for (const item of pool) {
+                if (item.unlocked) continue;
+                const tokens = getTokenList(item);
+                if (tokens.includes(q)) {
+                    return { entity: item, fuzzy: false };
+                }
+            }
+
+            // Check if already unlocked
+            for (const item of pool) {
+                if (item.unlocked && getTokenList(item).includes(q)) {
+                    return { entity: item, alreadyUnlocked: true };
+                }
+            }
+
+            // In Countries Sovereign mode, notify about overseas territories
+            if (currentCategory === "countries" && !includeTerritoriesMode) {
+                const terrMatch = RAW_ENTITIES.find(e => e.isTerritory && e.normAll.includes(q));
+                if (terrMatch) {
+                    return { territoryHint: terrMatch };
+                }
+            }
+
+            if (!allowFuzzy || q.length < 4) return null;
+
+            // Prefix safety guard: avoid early fuzzy trigger if typing a prefix of another unguessed item
+            for (const item of pool) {
+                if (item.unlocked) continue;
+                for (const t of getTokenList(item)) {
+                    if (t.startsWith(q)) return null;
+                }
+            }
+
+            // 2. Levenshtein Search
+            let candidates = [];
+            for (const item of pool) {
+                if (item.unlocked) continue;
+                for (const target of getTokenList(item)) {
+                    if (target.length < 4) continue;
+                    const maxAllowed = target.length >= 8 ? 2 : 1;
+                    const dist = levenshtein(q, target);
+                    if (dist <= maxAllowed) {
+                        if (q[0] !== target[0]) continue;
+                        candidates.push({ entity: item, dist, target });
+                        break;
+                    }
+                }
+            }
+
+            const uniqueMap = new Map();
+            for (const cand of candidates) {
+                if (!uniqueMap.has(cand.entity.id) || cand.dist < uniqueMap.get(cand.entity.id).dist) {
+                    uniqueMap.set(cand.entity.id, cand);
+                }
+            }
+            const uniqueCands = Array.from(uniqueMap.values()).sort((a, b) => a.dist - b.dist);
+
+            if (uniqueCands.length !== 1) return null;
+            const chosen = uniqueCands[0];
+
+            // Safety collision test against confusable pairs (for country mode)
+            if (currentCategory === "countries") {
+                for (const group of CONFUSABLE_PAIRS) {
+                    if (group.some(name => chosen.entity.normAll.includes(name))) {
+                        for (const siblingName of group) {
+                            if (chosen.entity.normAll.includes(siblingName)) continue;
+                            if (levenshtein(q, siblingName) <= chosen.dist + 1) {
+                                return null;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return { entity: chosen.entity, fuzzy: true, dist: chosen.dist };
+        }
+
+        // D3 Elements
+        let svg, gMap, projection, pathGen, zoomBehavior;
+        let width = 1200, height = 650;
+        let topoJsonFeatures = [];
+        let usStateFeatures = [];
+
+        /********************************************************************
+         * 7. D3 MAP INITIALIZATION & RENDERING
+         ********************************************************************/
+        async function initMap() {
+            const wrapper = document.getElementById("map-wrapper");
+            width = wrapper.clientWidth || 1200;
+            height = wrapper.clientHeight || 650;
+
+            svg = d3.select("#world-map")
+                .attr("viewBox", `0 0 ${width} ${height}`);
+
+            gMap = svg.append("g").attr("class", "map-layer");
+
+            projection = d3.geoNaturalEarth1()
+                .scale(width / 5.7)
+                .translate([width / 2, height / 1.88]);
+
+            pathGen = d3.geoPath().projection(projection);
+
+            const graticule = d3.geoGraticule();
+            gMap.append("path")
+                .datum(graticule())
+                .attr("class", "graticule")
+                .attr("d", pathGen)
+                .attr("fill", "none")
+                .attr("stroke", "#10192d")
+                .attr("stroke-width", 0.4);
+
+            zoomBehavior = d3.zoom()
+                .scaleExtent([1, 32])
+                .on("zoom", (event) => {
+                    gMap.attr("transform", event.transform);
+                    const k = event.transform.k;
+                    gMap.selectAll(".territory-pin")
+                        .attr("r", d => (d.unlocked || d.missed ? 4.5 : 3.5) / Math.pow(k, 0.65));
+                });
+
+            svg.call(zoomBehavior);
+
+            // Create dedicated SVG groups for layer ordering
+            const countriesGroup = gMap.append("g").attr("class", "countries-layer");
+            const usStatesGroup = gMap.append("g").attr("class", "us-states-layer");
+            gMap.append("g").attr("class", "pins-layer");
+
+            try {
+                // Fetch both world-atlas 50m and unprojected us-atlas 10m in parallel
+                const [worldTopo, usTopo] = await Promise.all([
+                    d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json"),
+                    d3.json("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json")
+                ]);
+
+                topoJsonFeatures = topojson.feature(worldTopo, worldTopo.objects.countries).features;
+                usStateFeatures = topojson.feature(usTopo, usTopo.objects.states).features;
+
+                // Render Country Polygons
+                countriesGroup.selectAll(".country-path")
+                    .data(topoJsonFeatures)
+                    .enter()
+                    .append("path")
+                    .attr("class", "country-path")
+                    .attr("id", d => `path-${String(d.id).padStart(3, "0")}`)
+                    .attr("d", pathGen)
+                    .on("mousemove", (event, d) => handlePolygonHover(event, d))
+                    .on("mouseleave", hideTooltip)
+                    .on("click", (event, d) => {
+                        const code = String(d.id).padStart(3, "0");
+                        const entity = RAW_ENTITIES.find(e => e.code === code);
+                        if (entity && (entity.unlocked || entity.missed)) {
+                            zoomToCoords(entity.coords, 4.5);
+                        }
+                    });
+
+                // Match US State TopoJSON features with US_STATES items by name
+                usStateFeatures.forEach(feat => {
+                    const featName = normalizeStr(feat.properties && feat.properties.name);
+                    const stateObj = US_STATES.find(s => s.normPrimary === featName || s.normAll.includes(featName));
+                    if (stateObj) {
+                        stateObj.feature = feat;
+                    }
+                });
+
+                // Render US State Polygons
+                usStatesGroup.selectAll(".us-state-path")
+                    .data(usStateFeatures)
+                    .enter()
+                    .append("path")
+                    .attr("class", "us-state-path")
+                    .attr("id", d => {
+                        const featName = normalizeStr(d.properties && d.properties.name);
+                        const match = US_STATES.find(s => s.normPrimary === featName || s.normAll.includes(featName));
+                        return match ? `state-path-${match.id}` : `state-path-fips-${d.id}`;
+                    })
+                    .attr("d", pathGen)
+                    .attr("display", "none") // Only visible when US-Staaten mode is active
+                    .on("mousemove", (event, d) => handleStatePolygonHover(event, d))
+                    .on("mouseleave", hideTooltip)
+                    .on("click", (event, d) => {
+                        const featName = normalizeStr(d.properties && d.properties.name);
+                        const stateObj = US_STATES.find(s => s.normPrimary === featName || s.normAll.includes(featName));
+                        if (stateObj && (stateObj.unlocked || stateObj.missed)) {
+                            zoomToCoords(stateObj.coords, 6.5);
+                        }
+                    });
+
+                renderPins();
+                document.getElementById("map-loading").classList.add("hidden");
+            } catch (err) {
+                console.error("Map TopoJSON loading error:", err);
+                document.getElementById("map-loading").innerHTML = `
+                    <p class="text-rose-400 font-semibold">Fehler beim Laden der Kartendaten. Bitte Seite neu laden.</p>
+                `;
+            }
+        }
+
+        function handleStatePolygonHover(event, d) {
+            if (currentCategory !== "states" && currentCategory !== "uscapitals") return;
+            const featName = normalizeStr(d.properties && d.properties.name);
+            const stateObj = US_STATES.find(s => s.normPrimary === featName || s.normAll.includes(featName));
+            showEntityTooltip(event, stateObj, "US-Bundesstaat");
+        }
+
+        function renderPins() {
+            const pool = getActiveEntities();
+            // In US States / US Capitals mode, state boundaries are interactive polygons, pins are disabled
+            const pinEntities = (currentCategory === "states" || currentCategory === "uscapitals") ? [] : pool.filter(e => e.pin);
+
+            const selection = gMap.select(".pins-layer").selectAll(".territory-pin")
+                .data(pinEntities, d => d.id);
+
+            selection.exit().remove();
+
+            const enter = selection.enter()
+                .append("circle")
+                .attr("class", "territory-pin")
+                .attr("id", d => `pin-${d.id}`)
+                .attr("cx", d => projection(d.coords)[0])
+                .attr("cy", d => projection(d.coords)[1])
+                .attr("r", 3.5)
+                .on("mousemove", (event, d) => handlePinHover(event, d))
+                .on("mouseleave", hideTooltip)
+                .on("click", (event, d) => {
+                    if (d.unlocked || d.missed) zoomToCoords(d.coords, 8);
+                });
+
+            selection.merge(enter)
+                .attr("cx", d => projection(d.coords)[0])
+                .attr("cy", d => projection(d.coords)[1]);
+
+            refreshMapVisuals();
+        }
+
+        function handlePolygonHover(event, d) {
+            if (currentCategory === "states" || currentCategory === "uscapitals") return;
+            const code = String(d.id).padStart(3, "0");
+            const entity = RAW_ENTITIES.find(e => e.code === code && (!e.isTerritory || includeTerritoriesMode));
+            showEntityTooltip(event, entity, "Souveränes Land");
+        }
+
+        function handlePinHover(event, d) {
+            const desc = (currentCategory === "states" || currentCategory === "uscapitals") ? "US-Bundesstaat" : (d.isTerritory ? `Überseegebiet (${d.parent})` : "Insel / Kleinstaat");
+            showEntityTooltip(event, d, desc);
+        }
+
+        function showEntityTooltip(event, entity, defaultType) {
+            const tooltip = document.getElementById("map-tooltip");
+            if (!entity) {
+                tooltip.classList.add("hidden");
+                return;
+            }
+            if (entity.unlocked || entity.missed || gameEnded) {
+                const regMeta = getCurrentRegionsMeta();
+                const meta = regMeta[entity.region] || { color: "#38bdf8" };
+                const extra = (currentCategory === "capitals" || currentCategory === "uscapitals")
+                    ? `<div class="text-[11px] text-amber-300 font-medium">Hauptstadt: ${entity.capital}</div>`
+                    : (currentCategory === "states" ? `<div class="text-[11px] text-cyan-300">Hauptstadt: ${entity.capital}</div>` : "");
+
+                tooltip.innerHTML = `<div><span class="font-bold">${entity.name}</span> <span style="color:${meta.color}">• ${entity.region}</span></div>${extra}`;
+                tooltip.style.left = `${event.clientX + 14}px`;
+                tooltip.style.top = `${event.clientY + 14}px`;
+                tooltip.classList.remove("hidden");
+            } else {
+                tooltip.innerHTML = `<span class="text-slate-400">Unbekannt (${entity.region})</span>`;
+                tooltip.style.left = `${event.clientX + 14}px`;
+                tooltip.style.top = `${event.clientY + 14}px`;
+                tooltip.classList.remove("hidden");
+            }
+        }
+
+        function hideTooltip() {
+            document.getElementById("map-tooltip").classList.add("hidden");
+        }
+
+        /********************************************************************
+         * 8. COLORING, SPOTLIGHT & VISUAL UPDATES
+         ********************************************************************/
+        function getFillColor(entity) {
+            if (entity.missed) return "#e11d48";
+            if (!entity.unlocked) return "#090d16";
+            const regMeta = getCurrentRegionsMeta();
+            return (regMeta[entity.region] || { color: "#38bdf8" }).color;
+        }
+
+        function updateEntityVisuals(entity, animate = false) {
+            const fill = getFillColor(entity);
+            const isTargetContinent = (activeRegionFilter !== "All" && entity.region === activeRegionFilter);
+            const isDimmed = (activeRegionFilter !== "All" && entity.region !== activeRegionFilter);
+            const isSpotlightTarget = (playMode === "spotlight" && spotlightTarget && spotlightTarget.id === entity.id);
+            const regMeta = getCurrentRegionsMeta();
+            const color = (regMeta[entity.region] || { color: "#38bdf8" }).color;
+
+            // Handle US States Polygons
+            if (currentCategory === "states" || currentCategory === "uscapitals") {
+                const stateEl = d3.select(`#state-path-${entity.id}`);
+                if (!stateEl.empty()) {
+                    stateEl
+                        .classed("unlocked", entity.unlocked)
+                        .classed("missed", entity.missed)
+                        .classed("continent-dimmed", isDimmed && !isSpotlightTarget)
+                        .classed("continent-focus-path", isTargetContinent && !entity.unlocked && !entity.missed)
+                        .classed("spotlight-active", isSpotlightTarget)
+                        .style("fill", isSpotlightTarget ? "#f59e0b" : fill);
+
+                    stateEl.style("--continent-glow-color", isTargetContinent ? color : null);
+
+                    if (animate) {
+                        const node = stateEl.node();
+                        node.classList.remove("pulse-hit");
+                        void node.offsetWidth;
+                        node.classList.add("pulse-hit");
+                    }
+                }
+                return;
+            }
+
+            if (currentCategory !== "states" && currentCategory !== "uscapitals" && entity.code) {
+                const pathEl = d3.select(`#path-${entity.code}`);
+                if (!pathEl.empty()) {
+                    pathEl
+                        .classed("unlocked", entity.unlocked)
+                        .classed("missed", entity.missed)
+                        .classed("continent-dimmed", isDimmed && !isSpotlightTarget)
+                        .classed("continent-focus-path", isTargetContinent && !entity.unlocked && !entity.missed)
+                        .classed("spotlight-active", isSpotlightTarget)
+                        .style("fill", isSpotlightTarget ? "#f59e0b" : fill);
+                    
+                    pathEl.style("--continent-glow-color", isTargetContinent ? color : null);
+
+                    if (animate) {
+                        const node = pathEl.node();
+                        node.classList.remove("pulse-hit");
+                        void node.offsetWidth;
+                        node.classList.add("pulse-hit");
+                    }
+                }
+            }
+
+            const pinEl = d3.select(`#pin-${entity.id}`);
+            if (!pinEl.empty()) {
+                pinEl
+                    .classed("unlocked", entity.unlocked)
+                    .classed("missed", entity.missed)
+                    .classed("continent-dimmed", isDimmed && !isSpotlightTarget)
+                    .classed("continent-focus-pin", isTargetContinent && !entity.unlocked && !entity.missed)
+                    .classed("spotlight-active", isSpotlightTarget)
+                    .style("fill", isSpotlightTarget ? "#f59e0b" : fill);
+
+                pinEl.style("--continent-glow-color", isTargetContinent ? color : null);
+
+                if (animate) {
+                    const node = pinEl.node();
+                    node.classList.remove("pulse-hit");
+                    void node.offsetWidth;
+                    node.classList.add("pulse-hit");
+                }
+            }
+        }
+
+        function refreshMapVisuals() {
+            const isStatesMode = (currentCategory === "states" || currentCategory === "uscapitals");
+
+            // Toggle visibility of US States layer vs Country layers
+            if (gMap) {
+                gMap.selectAll(".us-state-path").attr("display", isStatesMode ? null : "none");
+                // When in US states mode, dim the USA base outline or let state polygons dominate
+                const usaPath = d3.select("#path-840");
+                if (!usaPath.empty()) {
+                    usaPath.style("opacity", isStatesMode ? 0.35 : 1);
+                }
+            }
+
+            const pool = getActiveEntities();
+            pool.forEach(e => updateEntityVisuals(e, false));
+        }
+
+        function zoomToCoords(coords, targetScale = 5) {
+            if (!projection || !svg) return;
+            const [x, y] = projection(coords);
+            svg.transition()
+                .duration(700)
+                .call(
+                    zoomBehavior.transform,
+                    d3.zoomIdentity
+                        .translate(width / 2, height / 2)
+                        .scale(targetScale)
+                        .translate(-x, -y)
+                );
+        }
+
+        function zoomToRegion(regionName) {
+            if (regionName === "All") {
+                if (currentCategory === "states" || currentCategory === "uscapitals") {
+                    zoomToCoords([-98, 38], 3.8); // Center US
+                } else {
+                    svg.transition().duration(600).call(zoomBehavior.transform, d3.zoomIdentity);
+                }
+                return;
+            }
+            const regMeta = getCurrentRegionsMeta();
+            const meta = regMeta[regionName];
+            if (!meta) return;
+            zoomToCoords(meta.center, meta.scale);
+        }
+
+        /********************************************************************
+         * 9. SPOTLIGHT MECHANICS & FLAG OVERLAY
+         ********************************************************************/
+        function pickNextSpotlightTarget() {
+            const pool = getActiveEntities().filter(e => !e.unlocked && !e.missed);
+            const flagBox = document.getElementById("flag-display-card");
+
+            if (pool.length === 0) {
+                spotlightTarget = null;
+                flagBox.classList.add("hidden");
+                refreshMapVisuals();
+                return;
+            }
+
+            const prevTarget = spotlightTarget;
+            const randomIndex = Math.floor(Math.random() * pool.length);
+            spotlightTarget = pool[randomIndex];
+
+            // Reset hint display
+            const hintDisplay = document.getElementById("spotlight-hint-display");
+            hintDisplay.classList.add("hidden");
+            hintDisplay.textContent = "";
+
+            if (prevTarget) updateEntityVisuals(prevTarget, false);
+            updateEntityVisuals(spotlightTarget, false);
+
+            // If Flaggen mode: display country flag prominently
+            if (currentCategory === "flags" && spotlightTarget.iso2) {
+                const flagImg = document.getElementById("flag-display-img");
+                flagImg.src = `https://flagcdn.com/w320/${spotlightTarget.iso2.toLowerCase()}.png`;
+                flagBox.classList.remove("hidden");
+                flagBox.classList.add("flex");
+            } else {
+                flagBox.classList.add("hidden");
+            }
+
+            // Smooth camera zoom
+            const zoomLevel = (currentCategory === "states" || currentCategory === "uscapitals") ? 7.5 : (spotlightTarget.pin ? 7.5 : 4.5);
+            zoomToCoords(spotlightTarget.coords, zoomLevel);
+
+            const input = document.getElementById("country-input");
+            updateInputPlaceholder();
+            input.value = "";
+            input.focus();
+        }
+
+        function handleSpotlightGuess(rawInput, allowFuzzy) {
+            if (!spotlightTarget) return;
+            const q = normalizeStr(rawInput);
+            if (!q || q.length < 2) return;
+
+            const targetTokens = (currentCategory === "capitals" || currentCategory === "uscapitals")
+                ? spotlightTarget.normCapAll
+                : spotlightTarget.normAll;
+
+            const isExact = targetTokens.includes(q);
+            let isFuzzy = false;
+
+            if (!isExact && allowFuzzy && q.length >= 4) {
+                for (const target of targetTokens) {
+                    if (target.length < 4) continue;
+                    const maxAllowed = target.length >= 8 ? 2 : 1;
+                    const dist = levenshtein(q, target);
+                    if (dist <= maxAllowed && q[0] === target[0]) {
+                        isFuzzy = true;
+                        break;
+                    }
+                }
+            }
+
+            if (isExact || isFuzzy) {
+                spotlightStreak++;
+                unlockEntity(spotlightTarget, isFuzzy);
+                setTimeout(() => {
+                    pickNextSpotlightTarget();
+                }, 350);
+            }
+        }
+
+        function skipSpotlightTarget() {
+            if (!spotlightTarget) return;
+            const label = (currentCategory === "capitals" || currentCategory === "uscapitals")
+                ? `${spotlightTarget.capital} (${spotlightTarget.name})`
+                : spotlightTarget.name;
+            showMiniFeedback(`Übersprungen: ${label}`, true);
+            spotlightStreak = 0;
+            pickNextSpotlightTarget();
+            renderUI();
+        }
+
+        function showSpotlightHint() {
+            if (!spotlightTarget) return;
+            const hintDisplay = document.getElementById("spotlight-hint-display");
+
+            if (currentCategory === "uscapitals") {
+                const firstLetter = spotlightTarget.capital[0];
+                const length = spotlightTarget.capital.length;
+                hintDisplay.textContent = `Bundesstaat: ${spotlightTarget.name} (${spotlightTarget.id}) • Anfangsbuchstabe: '${firstLetter}' (${length} Buchstaben)`;
+            } else if (currentCategory === "capitals") {
+                const firstLetter = spotlightTarget.capital[0];
+                const length = spotlightTarget.capital.length;
+                hintDisplay.textContent = `Land: ${spotlightTarget.name} • Anfangsbuchstabe: '${firstLetter}' (${length} Buchstaben)`;
+            } else if (currentCategory === "states") {
+                const firstLetter = spotlightTarget.name[0];
+                hintDisplay.textContent = `Region: ${spotlightTarget.region} • Hauptstadt: ${spotlightTarget.capital} • '${firstLetter}'`;
+            } else if (currentCategory === "flags") {
+                const firstLetter = spotlightTarget.name[0];
+                hintDisplay.textContent = `Kontinent: ${spotlightTarget.region} • Anfangsbuchstabe: '${firstLetter}' (${spotlightTarget.name.length} Buchstaben)`;
+            } else {
+                const firstLetter = spotlightTarget.name[0];
+                hintDisplay.textContent = `Region: ${spotlightTarget.region} • '${firstLetter}' (${spotlightTarget.name.length} Buchstaben)`;
+            }
+            hintDisplay.classList.remove("hidden");
+            document.getElementById("country-input").focus();
+        }
+
+        /********************************************************************
+         * 10. CATEGORY SWITCHER & CHECKLIST RENDERING
+         ********************************************************************/
+        function setCategory(newCat) {
+            if (currentCategory === newCat) return;
+            currentCategory = newCat;
+            activeRegionFilter = "All";
+
+            // Update Primary Tabs UI
+            const tabs = [
+                { id: "cat-countries-btn", cat: "countries" },
+                { id: "cat-states-btn", cat: "states" },
+                { id: "cat-uscapitals-btn", cat: "uscapitals" },
+                { id: "cat-capitals-btn", cat: "capitals" },
+                { id: "cat-flags-btn", cat: "flags" }
+            ];
+
+            tabs.forEach(t => {
+                const el = document.getElementById(t.id);
+                if (el) {
+                    if (t.cat === currentCategory) {
+                        el.className = "cat-tab px-2.5 py-1 rounded-lg text-xs font-bold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/30";
+                    } else {
+                        el.className = "cat-tab px-2.5 py-1 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white";
+                    }
+                }
+            });
+
+            // Toggle mode scope button (only visible in Countries mode)
+            const modeToggleBtn = document.getElementById("mode-toggle-btn");
+            modeToggleBtn.classList.toggle("hidden", currentCategory !== "countries");
+
+            // Subtitle instructions
+            const sub = document.getElementById("category-subtitle");
+            if (currentCategory === "states") {
+                sub.textContent = "Alle 50 US-Bundesstaaten • Namen oder 2-Buchstaben-Kürzel (CA, NY, TX) • Spotlight & Freier Modus";
+            } else if (currentCategory === "uscapitals") {
+                sub.textContent = "Hauptstädte der 50 US-Bundesstaaten • Tippe z.B. Austin, Sacramento, Albany, Tallahassee";
+            } else if (currentCategory === "capitals") {
+                sub.textContent = "Hauptstädte der Welt • Tippe die Hauptstadt des leuchtenden Landes (z.B. Paris, Tokio, Berlin)";
+            } else if (currentCategory === "flags") {
+                sub.textContent = "Flaggen-Quiz • Erkenne die angezeigte Nationalflagge und benenne das Land";
+            } else {
+                sub.textContent = "Fuzzy typo tolerance • DE/EN names • Sound synthesis • Border outlines";
+            }
+
+            // In flags, capitals, or uscapitals mode, spotlight is natural, but both work
+            if (currentCategory === "capitals" || currentCategory === "uscapitals") {
+                switchPlayMode("spotlight", false);
+            }
+
+            resetGame();
+        }
+
+        function updateInputPlaceholder() {
+            const input = document.getElementById("country-input");
+            if (playMode === "spotlight") {
+                if (currentCategory === "uscapitals") {
+                    input.placeholder = `Hauptstadt von ${spotlightTarget ? spotlightTarget.name : '...'}?`;
+                } else if (currentCategory === "capitals") {
+                    input.placeholder = `Hauptstadt von ${spotlightTarget ? spotlightTarget.name : '...'}?`;
+                } else if (currentCategory === "flags") {
+                    input.placeholder = "Welches Land gehört zu dieser Flagge?";
+                } else if (currentCategory === "states") {
+                    input.placeholder = "Welcher US-Bundesstaat ist das?";
+                } else {
+                    input.placeholder = "Welches gelb markierte Land/Gebiet ist das?";
+                }
+            } else {
+                if (currentCategory === "flags") {
+                    input.placeholder = "Tippe Ländernamen, um Flaggen freizuschalten (z.B. Brasilien, Japan, Kenia)...";
+                } else if (currentCategory === "uscapitals") {
+                    input.placeholder = "US-Hauptstadt eingeben (z.B. Albany, Sacramento, Austin)...";
+                } else if (currentCategory === "capitals") {
+                    input.placeholder = "Hauptstadt eingeben (z.B. Berlin, Madrid, Tokio)...";
+                } else if (currentCategory === "states") {
+                    input.placeholder = "US-Staat oder Kürzel eingeben (z.B. California, TX)...";
+                } else {
+                    input.placeholder = "Country or territory name...";
+                }
+            }
+        }
+
+        function switchPlayMode(newMode, shouldReset = true) {
+            playMode = newMode;
+            if (spotlightTarget) {
+                const prev = spotlightTarget;
+                spotlightTarget = null;
+                updateEntityVisuals(prev, false);
+            }
+
+            document.getElementById("flag-display-card").classList.add("hidden");
+
+            const input = document.getElementById("country-input");
+            input.value = "";
+
+            if (playMode === "spotlight") {
+                spotlightStreak = 0;
+                pickNextSpotlightTarget();
+            } else {
+                svg.transition().duration(500).call(zoomBehavior.transform, d3.zoomIdentity);
+                refreshMapVisuals();
+            }
+            updateInputPlaceholder();
+            renderUI();
+            input.focus();
+        }
+
+        function renderUI() {
+            const pool = getActiveEntities();
+            const total = pool.length;
+            const unlocked = pool.filter(e => e.unlocked).length;
+            const pct = Math.round((unlocked / total) * 100);
+
+            document.getElementById("score-current").textContent = unlocked;
+            document.getElementById("score-total").textContent = total;
+            document.getElementById("score-percent").textContent = `${pct}%`;
+            document.getElementById("progress-bar").style.width = `${pct}%`;
+
+            // Spotlight UI
+            const isSpotlight = playMode === "spotlight";
+            document.getElementById("spotlight-streak-badge").classList.toggle("hidden", !isSpotlight);
+            document.getElementById("spotlight-streak-badge").classList.toggle("flex", isSpotlight);
+            document.getElementById("spotlight-streak-val").textContent = spotlightStreak;
+            document.getElementById("spotlight-controls").classList.toggle("hidden", !isSpotlight);
+            document.getElementById("spotlight-controls").classList.toggle("flex", isSpotlight);
+
+            const isFlagAlbumMode = (currentCategory === "flags" && playMode === "free");
+            const flagSection = document.getElementById("flag-album-section");
+            if (isFlagAlbumMode) {
+                flagSection.classList.remove("hidden");
+                renderFlagAlbum();
+            } else {
+                flagSection.classList.add("hidden");
+            }
+
+            const freeBtn = document.getElementById("playmode-free-btn");
+            const spotBtn = document.getElementById("playmode-spotlight-btn");
+            if (isSpotlight) {
+                spotBtn.className = "px-2 py-0.5 rounded-md text-[11px] font-semibold transition bg-amber-500/20 text-amber-300 border border-amber-500/30";
+                freeBtn.className = "px-2 py-0.5 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-white";
+            } else {
+                freeBtn.className = "px-2 py-0.5 rounded-md text-[11px] font-semibold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/30";
+                spotBtn.className = "px-2 py-0.5 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-white";
+            }
+
+            // Render Region / Continent Filter Buttons
+            const pillsBox = document.getElementById("continent-pills");
+            const regMeta = getCurrentRegionsMeta();
+            const regionNames = Object.keys(regMeta);
+
+            let pillsHTML = `
+                <button
+                    onclick="setRegionFilter('All')"
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shrink-0 border ${
+                        activeRegionFilter === 'All'
+                            ? 'bg-slate-800 text-white border-slate-600'
+                            : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200'
+                    }"
+                >
+                    <span>Alle</span>
+                    <span class="font-mono text-[11px] text-cyan-400">${unlocked}/${total}</span>
+                </button>
+            `;
+
+            regionNames.forEach(reg => {
+                const meta = regMeta[reg];
+                const list = pool.filter(e => e.region === reg);
+                const done = list.filter(e => e.unlocked).length;
+                const isSelected = activeRegionFilter === reg;
+
+                pillsHTML += `
+                    <button
+                        onclick="setRegionFilter('${reg}')"
+                        class="px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shrink-0 border ${
+                            isSelected
+                                ? 'bg-slate-800 text-white border-slate-600 shadow'
+                                : 'bg-slate-900/70 text-slate-300 border-slate-800 hover:bg-slate-900'
+                        }"
+                    >
+                        <span class="w-2 h-2 rounded-full" style="background:${meta.color}"></span>
+                        <span>${reg}</span>
+                        <span class="font-mono text-[11px] ${done === list.length ? 'text-emerald-400 font-bold' : 'text-slate-400'}">${done}/${list.length}</span>
+                    </button>
+                `;
+            });
+            pillsBox.innerHTML = pillsHTML;
+
+            // Render Checklist Cards
+            const gridBox = document.getElementById("continent-grid");
+            const visibleRegions = activeRegionFilter === "All" ? regionNames : [activeRegionFilter];
+
+            gridBox.innerHTML = visibleRegions.map(reg => {
+                const meta = regMeta[reg];
+                const list = pool.filter(e => e.region === reg).sort((a, b) => a.name.localeCompare(b.name));
+                const done = list.filter(e => e.unlocked).length;
+                const pctReg = Math.round((done / list.length) * 100);
+
+                const itemsHTML = list.map(e => {
+                    const extraBadge = (currentCategory === "capitals" || currentCategory === "uscapitals")
+                        ? `<span class="text-[10px] font-mono text-amber-300/80 ml-auto shrink-0">${e.unlocked || e.missed ? e.capital : '•••••'}</span>`
+                        : (currentCategory === "states" ? `<span class="text-[10px] font-mono text-slate-400 shrink-0">${e.id}</span>` : "");
+
+                    const flagImgTag = (currentCategory === "flags" && (e.unlocked || e.missed) && e.iso2)
+                        ? `<img src="https://flagcdn.com/w40/${e.iso2.toLowerCase()}.png" class="w-4 h-3 object-cover rounded-xs shrink-0" alt="Flag">`
+                        : '';
+
+                    if (e.unlocked) {
+                        return `
+                            <button
+                                onclick="zoomToEntityById('${e.id}')"
+                                class="text-left px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 flex items-center justify-between gap-1.5 group transition"
+                            >
+                                <span class="text-xs font-semibold text-white flex items-center gap-1.5 min-w-0">
+                                    ${flagImgTag || `<span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${meta.color}"></span>`}
+                                    <span class="break-words leading-tight">${e.name}</span>
+                                </span>
+                                ${extraBadge}
+                            </button>
+                        `;
+                    } else if (e.missed) {
+                        return `
+                            <button
+                                onclick="zoomToEntityById('${e.id}')"
+                                class="text-left px-2.5 py-1.5 rounded-lg bg-rose-950/30 hover:bg-rose-950/50 border border-rose-500/30 flex items-center justify-between gap-1.5 group transition"
+                            >
+                                <span class="text-xs font-medium text-rose-300 flex items-center gap-1.5 min-w-0">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>
+                                    <span class="break-words leading-tight">${e.name}</span>
+                                </span>
+                                ${extraBadge}
+                            </button>
+                        `;
+                    } else {
+                        return `
+                            <div class="px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-900 flex items-center justify-between text-slate-700">
+                                <span class="text-xs font-mono tracking-widest">• • • • •</span>
+                                ${extraBadge}
+                            </div>
+                        `;
+                    }
+                }).join("");
+
+                return `
+                    <div class="bg-slate-950/90 border border-slate-800/90 rounded-2xl p-4 shadow-xl flex flex-col">
+                        <div class="flex items-center justify-between mb-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-3 h-3 rounded-full" style="background:${meta.color}"></span>
+                                <h3 class="text-sm font-bold text-white">${reg}</h3>
+                            </div>
+                            <span class="text-xs font-mono font-semibold text-slate-300">${done} / ${list.length} (${pctReg}%)</span>
+                        </div>
+                        <div class="w-full h-1 bg-slate-900 rounded-full overflow-hidden mb-3">
+                            <div class="h-full transition-all duration-300" style="width:${pctReg}%; background:${meta.color}"></div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto pr-1">
+                            ${itemsHTML}
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function renderFlagAlbum() {
+            const pool = getActiveEntities().filter(e => !!e.iso2);
+            const total = pool.length;
+            const unlocked = pool.filter(e => e.unlocked).length;
+
+            document.getElementById("flag-album-stat").textContent = `${unlocked} / ${total} gesammelt`;
+
+            let filtered = pool;
+            if (activeRegionFilter !== "All") {
+                filtered = filtered.filter(e => e.region === activeRegionFilter);
+            }
+            if (flagAlbumFilter === "missing") {
+                filtered = filtered.filter(e => !e.unlocked);
+            } else if (flagAlbumFilter === "unlocked") {
+                filtered = filtered.filter(e => e.unlocked);
+            }
+
+            // Sort: unlocked first, then alphabetical
+            filtered.sort((a, b) => {
+                if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+                return a.name.localeCompare(b.name);
+            });
+
+            const grid = document.getElementById("flag-album-grid");
+            grid.innerHTML = filtered.map(item => {
+                const regColor = (REGIONS[item.region] || { color: '#38bdf8' }).color;
+                if (item.unlocked) {
+                    return `
+                        <div onclick="zoomToEntityById('${item.id}')"
+                             class="flag-card-unlocked cursor-pointer p-2 rounded-xl bg-slate-900/95 border border-slate-700 hover:border-cyan-400 flex flex-col items-center gap-1.5 shadow-lg group transition transform hover:-translate-y-1">
+                            <div class="w-full aspect-[3/2] rounded-md overflow-hidden bg-slate-950 border border-slate-700/80 shadow-inner">
+                                <img src="https://flagcdn.com/w160/${item.iso2.toLowerCase()}.png"
+                                     alt="${item.name}"
+                                     class="w-full h-full object-cover">
+                            </div>
+                            <span class="text-[11px] font-bold text-white text-center truncate w-full group-hover:text-cyan-300 leading-tight">
+                                ${item.name}
+                            </span>
+                            <span class="text-[9px] font-mono px-1.5 py-0.2 rounded" style="color:${regColor}; background:${regColor}15">
+                                ${item.region}
+                            </span>
+                        </div>
+                    `;
+                } else if (item.missed) {
+                    return `
+                        <div onclick="zoomToEntityById('${item.id}')"
+                             class="cursor-pointer p-2 rounded-xl bg-rose-950/30 border border-rose-500/40 flex flex-col items-center gap-1.5 shadow transition transform hover:-translate-y-1">
+                            <div class="w-full aspect-[3/2] rounded-md overflow-hidden bg-slate-950 border border-rose-500/50 relative">
+                                <img src="https://flagcdn.com/w160/${item.iso2.toLowerCase()}.png"
+                                     alt="${item.name}"
+                                     class="w-full h-full object-cover opacity-70">
+                            </div>
+                            <span class="text-[11px] font-medium text-rose-300 text-center truncate w-full leading-tight">
+                                ${item.name}
+                            </span>
+                            <span class="text-[9px] font-mono text-rose-400">Verpasst</span>
+                        </div>
+                    `;
+                } else {
+                    return `
+                        <div onclick="zoomToEntityById('${item.id}')"
+                             class="flag-card-locked cursor-pointer p-2 rounded-xl border flex flex-col items-center gap-1.5 transition">
+                            <div class="w-full aspect-[3/2] rounded-md bg-slate-950/80 border border-slate-800 flex items-center justify-center relative overflow-hidden">
+                                <span class="text-xl font-mono font-bold text-slate-700 group-hover:text-slate-500 select-none">?</span>
+                                <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 to-transparent"></div>
+                            </div>
+                            <span class="text-[11px] font-mono text-slate-500 text-center truncate w-full select-none">• • • • •</span>
+                            <span class="text-[9px] font-mono px-1.5 py-0.2 rounded text-slate-500 bg-slate-900 border border-slate-800">
+                                ${item.region}
+                            </span>
+                        </div>
+                    `;
+                }
+            }).join("");
+        }
+
+        window.setRegionFilter = function(reg) {
+            if (activeRegionFilter === reg && reg !== "All") {
+                reg = "All";
+            }
+            activeRegionFilter = reg;
+            document.getElementById("active-filter-badge").textContent = reg === "All" ? "Alle Regionen" : reg;
+            zoomToRegion(reg);
+            refreshMapVisuals();
+            renderUI();
+        };
+
+        window.zoomToEntityById = function(id) {
+            const pool = getActiveEntities();
+            const entity = pool.find(e => e.id === id);
+            if (entity) {
+                zoomToCoords(entity.coords, (currentCategory === "states" || currentCategory === "uscapitals") ? 7 : 5);
+            }
+        };
+
+        /********************************************************************
+         * 11. TOAST, INPUT & RESET HANDLERS
+         ********************************************************************/
+        let toastTimer = null;
+        let feedbackTimer = null;
+
+        function showUnlockToast(entity, isFuzzy) {
+            const toast = document.getElementById("unlock-toast");
+            const regMeta = getCurrentRegionsMeta();
+            const meta = regMeta[entity.region] || { color: "#38bdf8" };
+
+            document.getElementById("unlock-toast-dot").style.backgroundColor = meta.color;
+            const title = (currentCategory === "capitals" || currentCategory === "uscapitals")
+                ? `${entity.capital} (${entity.name})`
+                : entity.name;
+            document.getElementById("unlock-toast-name").textContent = title;
+            document.getElementById("unlock-toast-type").textContent = entity.region;
+
+            const fuzzyBadge = document.getElementById("unlock-toast-fuzzy");
+            if (isFuzzy) {
+                fuzzyBadge.textContent = "≈ Levenshtein Toleranz";
+                fuzzyBadge.classList.remove("hidden");
+            } else {
+                fuzzyBadge.classList.add("hidden");
+            }
+
+            toast.classList.remove("opacity-0", "-translate-y-2");
+            toast.classList.add("opacity-100", "translate-y-0");
+
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.remove("opacity-100", "translate-y-0");
+                toast.classList.add("opacity-0", "-translate-y-2");
+            }, 2100);
+        }
+
+        function showMiniFeedback(msg, isError = false) {
+            const box = document.getElementById("input-feedback");
+            const text = document.getElementById("input-feedback-text");
+            text.textContent = msg;
+            text.className = `text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-900 border shadow-lg ${
+                isError ? "border-amber-500/40 text-amber-300" : "border-cyan-500/40 text-cyan-300"
+            }`;
+            box.classList.remove("opacity-0");
+            box.classList.add("opacity-100");
+            clearTimeout(feedbackTimer);
+            feedbackTimer = setTimeout(() => {
+                box.classList.remove("opacity-100");
+                box.classList.add("opacity-0");
+            }, 1800);
+        }
+
+        function startTimer() {
+            if (!timerRunning && !gameEnded) {
+                timerRunning = true;
+                timerInterval = setInterval(() => {
+                    if (!gameEnded) {
+                        timerSeconds++;
+                        const mins = String(Math.floor(timerSeconds / 60)).padStart(2, "0");
+                        const secs = String(timerSeconds % 60).padStart(2, "0");
+                        document.getElementById("timer-display").textContent = `${mins}:${secs}`;
+                    }
+                }, 1000);
+            }
+        }
+
+        function unlockEntity(entity, isFuzzy = false) {
+            if (entity.unlocked || gameEnded) return;
+            startTimer();
+            entity.unlocked = true;
+
+            const input = document.getElementById("country-input");
+            if (input) {
+                input.value = "";
+                input.focus();
+            }
+
+            updateEntityVisuals(entity, true);
+            showUnlockToast(entity, isFuzzy);
+            playChirpSound(isFuzzy);
+            renderUI();
+
+            const pool = getActiveEntities();
+            const remaining = pool.filter(e => !e.unlocked).length;
+            if (remaining === 0) {
+                gameEnded = true;
+                clearInterval(timerInterval);
+                playVictoryFanfare();
+                showVictoryModal();
+            }
+        }
+
+        function setupEventListeners() {
+            const input = document.getElementById("country-input");
+
+            input.addEventListener("input", () => {
+                if (gameEnded) return;
+                const val = input.value;
+
+                if (playMode === "spotlight") {
+                    handleSpotlightGuess(val, fuzzyAutoMode);
+                } else {
+                    const match = findEntityMatch(val, fuzzyAutoMode);
+                    if (match && match.entity && !match.alreadyUnlocked) {
+                        unlockEntity(match.entity, match.fuzzy);
+                    }
+                }
+            });
+
+            input.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (gameEnded) return;
+                    const val = input.value.trim();
+                    if (!val) return;
+
+                    if (playMode === "spotlight") {
+                        const prevTarget = spotlightTarget;
+                        handleSpotlightGuess(val, true);
+                        if (spotlightTarget === prevTarget) {
+                            showMiniFeedback("Nicht ganz richtig! Versuche es erneut oder nutze den Tipp.", true);
+                            input.value = "";
+                            input.focus();
+                        }
+                    } else {
+                        const match = findEntityMatch(val, true);
+                        if (match && match.alreadyUnlocked) {
+                            showMiniFeedback("Bereits aufgedeckt!", true);
+                            input.value = "";
+                            input.focus();
+                        } else if (match && match.entity) {
+                            unlockEntity(match.entity, match.fuzzy);
+                        } else if (match && match.territoryHint) {
+                            showMiniFeedback(`Überseegebiet! Bitte Modus auf 'Überseegebiete' umschalten.`, true);
+                        } else {
+                            showMiniFeedback(`Kein Treffer`, true);
+                        }
+                    }
+                }
+            });
+
+            // Primary Category Tabs
+            document.getElementById("cat-countries-btn").addEventListener("click", () => setCategory("countries"));
+            document.getElementById("cat-states-btn").addEventListener("click", () => setCategory("states"));
+            document.getElementById("cat-uscapitals-btn").addEventListener("click", () => setCategory("uscapitals"));
+            document.getElementById("cat-capitals-btn").addEventListener("click", () => setCategory("capitals"));
+            document.getElementById("cat-flags-btn").addEventListener("click", () => setCategory("flags"));
+
+            // Play Sub-Mode Switcher
+            document.getElementById("playmode-free-btn").addEventListener("click", () => switchPlayMode("free"));
+            document.getElementById("playmode-spotlight-btn").addEventListener("click", () => switchPlayMode("spotlight"));
+
+            // Flag Album filter buttons
+            const setFlagFilterBtn = (btnId, filterVal) => {
+                const el = document.getElementById(btnId);
+                if (!el) return;
+                el.addEventListener("click", () => {
+                    flagAlbumFilter = filterVal;
+                    ["flag-filter-all", "flag-filter-missing", "flag-filter-unlocked"].forEach(id => {
+                        const b = document.getElementById(id);
+                        if (b) {
+                            b.className = (id === btnId)
+                                ? "px-2.5 py-1 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 transition"
+                                : "px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition";
+                        }
+                    });
+                    renderFlagAlbum();
+                });
+            };
+            setFlagFilterBtn("flag-filter-all", "all");
+            setFlagFilterBtn("flag-filter-missing", "missing");
+            setFlagFilterBtn("flag-filter-unlocked", "unlocked");
+
+            // Spotlight in-game controls
+            document.getElementById("spotlight-skip-btn").addEventListener("click", skipSpotlightTarget);
+            document.getElementById("spotlight-hint-btn").addEventListener("click", showSpotlightHint);
+
+            // Toggle Scope (Sovereign vs Territories in Countries Mode)
+            document.getElementById("mode-toggle-btn").addEventListener("click", () => {
+                includeTerritoriesMode = !includeTerritoriesMode;
+                renderPins();
+                if (playMode === "spotlight") pickNextSpotlightTarget();
+                renderUI();
+                input.focus();
+                showMiniFeedback(
+                    includeTerritoriesMode
+                        ? "Überseegebiete-Modus AKTIV (245+ Einträge)"
+                        : "Souveräne Staaten (197) AKTIV"
+                );
+            });
+
+            // Toggle Fuzzy Mode
+            document.getElementById("fuzzy-mode-btn").addEventListener("click", () => {
+                fuzzyAutoMode = !fuzzyAutoMode;
+                document.getElementById("fuzzy-mode-label").textContent = fuzzyAutoMode ? "Fuzzy: Auto" : "Fuzzy: Enter";
+                document.getElementById("fuzzy-mode-dot").className = `w-1.5 h-1.5 rounded-full ${fuzzyAutoMode ? 'bg-cyan-400' : 'bg-amber-400'}`;
+                input.focus();
+            });
+
+            // Borders Cycle
+            document.getElementById("border-highlight-btn").addEventListener("click", cycleBorderHighlight);
+
+            // Audio FX Toggle
+            document.getElementById("sound-btn").addEventListener("click", () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById("sound-btn").classList.toggle("text-cyan-300", soundEnabled);
+                document.getElementById("sound-btn").classList.toggle("text-slate-600", !soundEnabled);
+                showMiniFeedback(`Audio: ${soundEnabled ? 'AN' : 'AUS'}`);
+            });
+
+            // Zoom Buttons
+            document.getElementById("zoom-in-btn").addEventListener("click", () => {
+                svg.transition().duration(250).call(zoomBehavior.scaleBy, 1.6);
+            });
+            document.getElementById("zoom-out-btn").addEventListener("click", () => {
+                svg.transition().duration(250).call(zoomBehavior.scaleBy, 0.62);
+            });
+            document.getElementById("zoom-reset-btn").addEventListener("click", () => {
+                zoomToRegion("All");
+            });
+            document.getElementById("show-all-btn").addEventListener("click", () => {
+                setRegionFilter("All");
+            });
+
+            // Modal Handlers
+            const modal = document.getElementById("modal-backdrop");
+            const modalCancelBtn = document.getElementById("modal-cancel");
+            const modalConfirmBtn = document.getElementById("modal-confirm");
+
+            const closeModal = () => {
+                modal.classList.add("hidden");
+                modal.classList.remove("flex");
+                if (!gameEnded) {
+                    input.focus();
+                }
+            };
+
+            document.getElementById("give-up-btn").addEventListener("click", () => {
+                if (gameEnded) return;
+                document.getElementById("modal-title").textContent = "Spiel beenden und auflösen?";
+                document.getElementById("modal-body").textContent = "Alle verbleibenden Länder und Gebiete werden in leuchtendem Rot markiert und in der Liste aufgedeckt.";
+                modalConfirmBtn.classList.remove("hidden");
+                modalCancelBtn.textContent = "Weiterspielen";
+                modal.classList.remove("hidden");
+                modal.classList.add("flex");
+            });
+
+            modalCancelBtn.addEventListener("click", closeModal);
+
+            modalConfirmBtn.addEventListener("click", () => {
+                closeModal();
+                revealAll();
+            });
+
+            // Close on backdrop click outside the card
+            modal.addEventListener("click", (e) => {
+                if (e.target === modal) {
+                    closeModal();
+                }
+            });
+
+            // Close modal on Escape key
+            window.addEventListener("keydown", (e) => {
+                if (e.key === "Escape" && !modal.classList.contains("hidden")) {
+                    closeModal();
+                }
+            });
+
+            document.getElementById("reset-btn").addEventListener("click", resetGame);
+        }
+
+        function cycleBorderHighlight() {
+            borderHighlightIndex = (borderHighlightIndex + 1) % BORDER_MODES.length;
+            const current = BORDER_MODES[borderHighlightIndex];
+            const mapWrapper = document.getElementById("map-wrapper");
+
+            BORDER_MODES.forEach(b => {
+                if (b.class) mapWrapper.classList.remove(b.class);
+            });
+
+            if (current.class) {
+                mapWrapper.classList.add(current.class);
+            }
+
+            document.getElementById("border-state-label").textContent = current.label;
+            const dot = document.getElementById("border-indicator-dot");
+            dot.className = `w-2.5 h-2.5 rounded-full border border-slate-500 ${current.dot || 'bg-slate-600'}`;
+        }
+
+        function revealAll() {
+            gameEnded = true;
+            clearInterval(timerInterval);
+            const pool = getActiveEntities();
+            pool.forEach(e => {
+                if (!e.unlocked) {
+                    e.missed = true;
+                    updateEntityVisuals(e, false);
+                }
+            });
+            document.getElementById("missed-legend").classList.remove("hidden");
+            document.getElementById("missed-legend").classList.add("flex");
+            const input = document.getElementById("country-input");
+            input.disabled = true;
+            input.placeholder = "Aufgelöst — klicke auf die Karte oder Liste zur Inspektion!";
+            renderUI();
+        }
+
+        function showVictoryModal() {
+            const modal = document.getElementById("modal-backdrop");
+            const mins = Math.floor(timerSeconds / 60);
+            const secs = timerSeconds % 60;
+            let modeTitle = "der Weltkarte";
+            if (currentCategory === "states") modeTitle = "aller 50 US-Bundesstaaten";
+            if (currentCategory === "uscapitals") modeTitle = "aller 50 US-Hauptstädte";
+            if (currentCategory === "capitals") modeTitle = "aller Hauptstädte";
+            if (currentCategory === "flags") modeTitle = "aller Nationalflaggen";
+
+            document.getElementById("modal-title").textContent = "🏆 Fantastisch! Alles komplett gemeistert!";
+            document.getElementById("modal-body").textContent = `Du hast alle Einträge ${modeTitle} in ${mins}m ${secs}s fehlerfrei abgeschlossen!`;
+            document.getElementById("modal-confirm").classList.add("hidden");
+            document.getElementById("modal-cancel").textContent = "Ergebnis ansehen";
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+        }
+
+        function resetGame() {
+            clearInterval(timerInterval);
+            timerSeconds = 0;
+            timerRunning = false;
+            gameEnded = false;
+            spotlightStreak = 0;
+            spotlightTarget = null;
+            document.getElementById("timer-display").textContent = "00:00";
+
+            const pool = getActiveEntities();
+            pool.forEach(e => {
+                e.unlocked = false;
+                e.missed = false;
+            });
+
+            renderPins();
+            refreshMapVisuals();
+            document.getElementById("missed-legend").classList.add("hidden");
+
+            const input = document.getElementById("country-input");
+            input.disabled = false;
+            input.value = "";
+            updateInputPlaceholder();
+            input.focus();
+
+            if (playMode === "spotlight") {
+                pickNextSpotlightTarget();
+            } else {
+                zoomToRegion("All");
+            }
+            renderUI();
+        }
+
+        window.onload = () => {
+            initMap();
+            renderUI();
+            setupEventListeners();
+        };
+    </script>
+</body>
+</html>
